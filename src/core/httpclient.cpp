@@ -110,9 +110,9 @@ public:
             }
             if (address.isEmpty())
                 address = info.addresses().first().toString();
-            qInfo().noquote() << QStringLiteral("[http] %1 -> %2 (%3 条记录)")
-                                     .arg(m_url.host(), address)
-                                     .arg(info.addresses().size());
+            qDebug().noquote() << QStringLiteral("[http] %1 -> %2 (%3 条记录)")
+                                      .arg(m_url.host(), address)
+                                      .arg(info.addresses().size());
             openSocket(address);
         });
     }
@@ -159,7 +159,7 @@ private:
 
         m_socket->connectToHost(address,
                                 m_url.port(secure ? 443 : 80));
-        qInfo().noquote() << QStringLiteral("[http] 连接 %1:%2 (%3)")
+        qDebug().noquote() << QStringLiteral("[http] 连接 %1:%2 (%3)")
                                  .arg(address, QString::number(m_url.port(secure ? 443 : 80)),
                                       secure ? QStringLiteral("tls") : QStringLiteral("tcp"));
         if (secure)

@@ -7,9 +7,23 @@ Item {
     id: page
 
     property string query: ""
+    property var wordHits: []
     signal backRequested()
 
     readonly property var hotWords: ["climat", "économie", "culture", "train", "français", "éducation"]
+
+    // 每敲一个字符就全量扫描新闻 + 词典会明显卡顿；200ms 防抖。
+    Timer {
+        id: searchTimer
+        interval: 200
+        onTriggered: page.runSearch()
+    }
+
+    function runSearch() {
+        const q = page.query.trim()
+        Content.search(q)
+        page.wordHits = AppTranslate.searchDictionary(q, 5)
+    }
 
     function focusField() {
         field.forceActiveFocus()
@@ -96,7 +110,12 @@ Item {
                     onTextChanged: {
                         page.query = text
                         win.searchText = text
-                        Content.search(text.trim())
+                        if (text.trim().length === 0) {
+                            searchTimer.stop()
+                            page.runSearch()
+                        } else {
+                            searchTimer.restart()
+                        }
                     }
                 }
             }
@@ -173,6 +192,95 @@ Item {
                 }
             }
 
+            // 词典结果：搜索框承诺「新闻 / 单词」，这里补上本地词库联想。
+            Column {
+                visible: page.query.length > 0 && page.wordHits.length > 0
+                anchors.left: parent.left
+                anchors.right: parent.right
+                anchors.leftMargin: Theme.spaceMd
+                anchors.rightMargin: Theme.spaceMd
+                spacing: Theme.spaceSm
+
+                Text {
+                    text: "词典 · Dictionnaire"
+                    color: Theme.link
+                    font.pixelSize: Theme.fontSm
+                    font.bold: true
+                }
+
+                Repeater {
+                    model: page.wordHits
+                    delegate: Rectangle {
+                        width: parent.width
+                        height: Theme.px(62)
+                        radius: Theme.radiusMd
+                        color: Theme.card
+                        border.width: 1
+                        border.color: Theme.line
+
+                        RowLayout {
+                            anchors.fill: parent
+                            anchors.margins: Theme.px(10)
+                            spacing: Theme.spaceSm
+
+                            ColumnLayout {
+                                Layout.fillWidth: true
+                                spacing: Theme.px(2)
+                                RowLayout {
+                                    spacing: Theme.spaceSm
+                                    Text {
+                                        text: modelData.word
+                                        color: Theme.text
+                                        font.pixelSize: Theme.fontMd
+                                        font.bold: true
+                                    }
+                                    Text {
+                                        text: modelData.phonetic ? "[" + modelData.phonetic + "]" : ""
+                                        color: Theme.accent
+                                        font.pixelSize: Theme.fontXs
+                                        visible: text.length > 0
+                                    }
+                                }
+                                Text {
+                                    Layout.fillWidth: true
+                                    text: modelData.meaning || ""
+                                    color: Theme.subText
+                                    font.pixelSize: Theme.fontXs
+                                    elide: Text.ElideRight
+                                }
+                            }
+
+                            Icon {
+                                name: "speaker"
+                                color: speakerMa.containsMouse ? Theme.accent : Theme.faintText
+                                implicitWidth: Theme.px(16)
+                                implicitHeight: implicitWidth
+                                MouseArea {
+                                    id: speakerMa
+                                    anchors.fill: parent
+                                    anchors.margins: -Theme.px(6)
+                                    hoverEnabled: true
+                                    onClicked: Speech.speak(modelData.word)
+                                }
+                            }
+                            Icon {
+                                name: "plus"
+                                color: addMa.containsMouse ? Theme.accent : Theme.faintText
+                                implicitWidth: Theme.px(16)
+                                implicitHeight: implicitWidth
+                                MouseArea {
+                                    id: addMa
+                                    anchors.fill: parent
+                                    anchors.margins: -Theme.px(6)
+                                    hoverEnabled: true
+                                    onClicked: AppTranslate.addWord(modelData)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
             // 搜索结果
             Repeater {
                 model: page.query.length > 0 ? Content.searchResults : 0
@@ -243,6 +351,7 @@ Item {
                 anchors.left: parent.left
                 anchors.leftMargin: Theme.spaceMd
                 visible: page.query.length > 0 && Content.searchResults.count === 0
+                         && page.wordHits.length === 0
                 text: "没有找到「" + page.query + "」相关内容"
                 color: Theme.faintText
                 font.pixelSize: Theme.fontSm

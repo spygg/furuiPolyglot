@@ -33,6 +33,8 @@ public:
     Q_INVOKABLE void acquireAudioFocus();
     Q_INVOKABLE void releaseAudioFocus();
     Q_INVOKABLE void setLightSystemBars(bool light);
+    // Windows 11：无边框窗口的 DWM 圆角/边框色；其它平台空实现。
+    Q_INVOKABLE void applyWindowEffects(QObject *window, bool dark);
 
     // Internal: called from JNI callbacks (Android UI thread).
     void handleAudioEvent(int event);

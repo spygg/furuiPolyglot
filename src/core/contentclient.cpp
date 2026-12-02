@@ -12,6 +12,7 @@
 #include <QDateTime>
 #include <QUrl>
 #include <QXmlStreamReader>
+#include <memory>
 
 ContentClient::ContentClient(QObject *parent)
     : QObject(parent)
@@ -66,6 +67,10 @@ void ContentClient::load()
 
 QVariantMap ContentClient::i18nSection(const QString &code) const
 {
+    const auto cached = m_i18nCache.constFind(code);
+    if (cached != m_i18nCache.constEnd())
+        return cached.value();
+
     // 每个语种一份内容包：短文、离线新闻、RSS 源都在里面，
     // 分开存便于单独维护，不必把五套内容塞进同一个越来越大的文件。
     QFile file(QStringLiteral(":/data/content_%1.json").arg(code));
@@ -74,7 +79,9 @@ QVariantMap ContentClient::i18nSection(const QString &code) const
         return {};
     }
     const QJsonDocument doc = QJsonDocument::fromJson(file.readAll());
-    return doc.object().toVariantMap();
+    const QVariantMap section = doc.object().toVariantMap();
+    m_i18nCache.insert(code, section);
+    return section;
 }
 
 QVariantList ContentClient::bundledReadings() const
@@ -141,11 +148,16 @@ void ContentClient::setLanguage(const QString &code)
 
 QVariantList ContentClient::readBundled(const QString &section) const
 {
-    QFile file(QStringLiteral(":/data/content.json"));
-    if (!file.open(QIODevice::ReadOnly))
-        return {};
-    const QJsonDocument doc = QJsonDocument::fromJson(file.readAll());
-    return doc.object().value(section).toArray().toVariantList();
+    if (!m_frBundleLoaded) {
+        QFile file(QStringLiteral(":/data/content.json"));
+        if (file.open(QIODevice::ReadOnly)) {
+            const QJsonDocument doc = QJsonDocument::fromJson(file.readAll());
+            if (doc.isObject())
+                m_frBundle = doc.object().toVariantMap();
+        }
+        m_frBundleLoaded = true;
+    }
+    return m_frBundle.value(section).toList();
 }
 
 void ContentClient::applySources(const QVariantMap &config)
@@ -462,16 +474,16 @@ void ContentClient::refreshRss(const QVariantMap &config)
         return;
 
     // Fetch every configured feed concurrently and merge the results once
-    // all replies have arrived (or failed silently).
-    auto *remaining = new int(feeds.size());
-    QVariantList collected;
-    auto *collector = new QVariantList();
+    // all replies have arrived (or failed silently). shared_ptr 让「全部 feed
+    // 的 URL 都为空」这种边界情况也不会漏掉 collector。
+    auto remaining = std::make_shared<int>(feeds.size());
+    auto collector = std::make_shared<QVariantList>();
     for (const QVariant &feedVar : feeds) {
         const QVariantMap feed = feedVar.toMap();
         const QString url = feed.value(QStringLiteral("url")).toString();
         if (url.isEmpty()) {
             if (--(*remaining) == 0)
-                delete remaining;
+                finishRssMerge(*collector);
             continue;
         }
         const QString source = feed.value(QStringLiteral("source"), QStringLiteral("RSS")).toString();
@@ -482,11 +494,8 @@ void ContentClient::refreshRss(const QVariantMap &config)
         HttpClient::instance()->get(url, [this, source, limit, remaining, collector](const HttpClient::Reply &reply) {
             if (reply.ok())
                 (*collector) += parseRss(reply.body, source, limit);
-            if (--(*remaining) == 0) {
+            if (--(*remaining) == 0)
                 finishRssMerge(*collector);
-                delete remaining;
-                delete collector;
-            }
         }, 8000);
     }
 }

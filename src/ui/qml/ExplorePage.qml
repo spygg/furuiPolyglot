@@ -8,6 +8,12 @@ Item {
 
     readonly property var hotWords: ["climat", "économie", "culture", "train", "français", "éducation"]
 
+    Timer {
+        id: searchTimer
+        interval: 200
+        onTriggered: Content.search(field.text.trim())
+    }
+
     function openArticleAt(index) {
         if (Content.articles.count > 0)
             win.openArticle(Content.articles.get(index))
@@ -46,7 +52,12 @@ Item {
                     background: Item {}
                     onTextChanged: {
                         win.searchText = text
-                        Content.search(text.trim())
+                        if (text.trim().length === 0) {
+                            searchTimer.stop()
+                            Content.search("")
+                        } else {
+                            searchTimer.restart()
+                        }
                     }
                 }
                 Icon {

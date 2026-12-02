@@ -62,6 +62,9 @@ public:
     // Split a paragraph into sentences for the per-sentence translation view.
     Q_INVOKABLE QStringList splitSentences(const QString &paragraph) const;
 
+    // 搜索页的词典联想：从当前语种内置词库做前缀/包含匹配（离线、同步）。
+    Q_INVOKABLE QVariantList searchDictionary(const QString &query, int limit = 6) const;
+
 signals:
     void wordReady(int requestId, const QString &word, const QVariantMap &result);
     void sentenceReady(int requestId, const QString &source, const QString &translation, bool ok);
@@ -77,6 +80,17 @@ private:
         QString example;
     };
 
+    // 在线翻译并发上限。整篇「全文翻译」会一次排入几十句，不限流会被
+    // MyMemory 之类的免费接口限流，结果是一半句子直接失败。
+    static constexpr int kMaxInFlight = 3;
+    struct PendingTranslation {
+        QString text;
+        QString key;
+        int requestId = 0;
+        bool isWord = false;
+        QString originalWord;
+    };
+
     void loadDictionary();
     void syncVocabulary();
     QString normalizedWord(QString word) const;
@@ -85,6 +99,9 @@ private:
 
     void onlineTranslate(const QString &text, const QString &key, int requestId,
                          bool isWord, const QString &originalWord);
+    void startOnline(const QString &text, const QString &key, int requestId,
+                     bool isWord, const QString &originalWord);
+    void pumpQueue();
     void issueOnlineRequest(int provider, const QString &text, const QString &key,
                             int requestId, bool isWord, const QString &originalWord,
                             bool allowFallback);
@@ -98,6 +115,8 @@ private:
     QHash<QString, DictEntry> m_dictionary;
     QHash<QString, QVariantMap> m_wordCache;
     QHash<QString, QString> m_sentenceCache;
+    QList<PendingTranslation> m_wordQueue;
+    QList<PendingTranslation> m_sentenceQueue;
     int m_inFlight = 0;
     int m_revision = 0;
     bool m_syncing = false;

@@ -111,6 +111,11 @@ private:
     QString m_lastError;
     QVariantList m_allArticles;
     QString m_language = QStringLiteral("fr");
+    // 内置内容包只解析一次：启动时 articles/readings/videos/tv/radio 会分别
+    // 取同一个 content.json，之前每条路径都重新读盘 + JSON 解析。
+    mutable QVariantMap m_frBundle;
+    mutable bool m_frBundleLoaded = false;
+    mutable QHash<QString, QVariantMap> m_i18nCache;
 
     QVariantList m_categories;
     QHash<QString, QString> m_categoryLinks;

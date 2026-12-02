@@ -4,6 +4,18 @@
 #include <QDebug>
 #include <QMetaObject>
 
+#ifdef Q_OS_WIN
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#include <windows.h>
+#include <dwmapi.h>
+#include <QQuickWindow>
+#endif
+
 #ifdef Q_OS_ANDROID
 #include <QJniEnvironment>
 #include <QJniObject>
@@ -186,6 +198,30 @@ void PlatformBridge::releaseAudioFocus()
         return;
     QJniObject::callStaticMethod<void>(kAudioClass, "release",
                                        "(Landroid/content/Context;)V", context.object());
+#endif
+}
+
+void PlatformBridge::applyWindowEffects(QObject *window, bool dark)
+{
+#ifdef Q_OS_WIN
+    auto *quickWindow = qobject_cast<QQuickWindow *>(window);
+    if (!quickWindow)
+        return;
+    HWND hwnd = reinterpret_cast<HWND>(quickWindow->winId());
+    if (!hwnd)
+        return;
+
+    const BOOL darkMode = dark ? TRUE : FALSE;
+    // 20 = DWMWA_USE_IMMERSIVE_DARK_MODE, 33 = WINDOW_CORNER_PREFERENCE,
+    // 34 = BORDER_COLOR（Win11 SDK 常量；这里直接写数值兼容旧 SDK）。
+    DwmSetWindowAttribute(hwnd, 20, &darkMode, sizeof(darkMode));
+    const int corner = 2; // DWMWCP_ROUND
+    DwmSetWindowAttribute(hwnd, 33, &corner, sizeof(corner));
+    const COLORREF border = dark ? RGB(0x33, 0x38, 0x40) : RGB(0xE4, 0xE7, 0xEB);
+    DwmSetWindowAttribute(hwnd, 34, &border, sizeof(border));
+#else
+    Q_UNUSED(window)
+    Q_UNUSED(dark)
 #endif
 }
 

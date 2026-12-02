@@ -130,22 +130,25 @@ Item {
                 break
 
             case "settings":
-                // 齿轮。之前是「圆圈 + 8 条放射线」，看起来就是个太阳，
-                // 首页右上角被误当成亮度/主题开关。改成方块齿 + 内外圈才认得出来。
-                for (var g = 0; g < 8; ++g) {
-                    ctx.save()
-                    ctx.translate(12, 12)
-                    ctx.rotate(g * Math.PI / 4)
-                    rr(-1.6, -10.4, 3.2, 3.6, 1.0)
-                    ctx.fill()
-                    ctx.restore()
-                }
+                // 滑杆/调音台图标。此前的齿轮在 22px 下仍像「太阳/亮度」，
+                // 首页右上角容易被误认成主题开关；三条带旋钮的线更明确。
                 ctx.beginPath()
-                ctx.arc(12, 12, 6.7, 0, Math.PI * 2)
+                ctx.moveTo(4, 7)
+                ctx.lineTo(20, 7)
+                ctx.moveTo(4, 12)
+                ctx.lineTo(20, 12)
+                ctx.moveTo(4, 17)
+                ctx.lineTo(20, 17)
                 ctx.stroke()
                 ctx.beginPath()
-                ctx.arc(12, 12, 2.8, 0, Math.PI * 2)
-                ctx.stroke()
+                ctx.arc(9, 7, 2.3, 0, Math.PI * 2)
+                ctx.fill()
+                ctx.beginPath()
+                ctx.arc(15.5, 12, 2.3, 0, Math.PI * 2)
+                ctx.fill()
+                ctx.beginPath()
+                ctx.arc(8, 17, 2.3, 0, Math.PI * 2)
+                ctx.fill()
                 break
 
             case "play":

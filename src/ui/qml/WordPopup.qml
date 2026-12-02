@@ -15,6 +15,11 @@ Rectangle {
     property bool ok: true
     property int currentRequest: -1
     property bool loading: false
+    property real anchorX: 0
+    property real anchorY: 0
+
+    // 释义异步返回后弹窗会变高；如果只按初始高度定位，长释义会超出窗口底部。
+    onImplicitHeightChanged: if (visible) reposition()
 
     width: Theme.px(320)
     implicitHeight: layout.implicitHeight + Theme.px(24)
@@ -184,14 +189,22 @@ Rectangle {
         popup.ok = true
         popup.loading = true
 
-        // Clamp inside the window so the popup never disappears off-screen.
-        const maxX = popup.parent.width - popup.width - Theme.px(8)
-        const maxY = popup.parent.height - popup.implicitHeight - Theme.px(8)
-        popup.x = Math.max(Theme.px(8), Math.min(x, maxX))
-        popup.y = Math.max(Theme.px(8), Math.min(y, maxY))
+        popup.anchorX = x
+        popup.anchorY = y
         popup.visible = true
+        popup.reposition()
 
         AppTranslate.lookupWord(word, requestId)
+    }
+
+    // Clamp inside the window so the popup never disappears off-screen.
+    function reposition() {
+        const margin = Theme.px(8)
+        popup.x = Math.max(margin,
+                           Math.min(popup.anchorX, popup.parent.width - popup.width - margin))
+        popup.y = Math.max(margin,
+                           Math.min(popup.anchorY,
+                                    popup.parent.height - popup.implicitHeight - margin))
     }
 
     function close() {

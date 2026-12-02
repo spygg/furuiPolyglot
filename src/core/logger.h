@@ -1,5 +1,7 @@
 #pragma once
 
+#include <QFile>
+#include <QMutex>
 #include <QObject>
 #include <QStringList>
 
@@ -23,5 +25,8 @@ private:
     explicit Logger(QObject *parent = nullptr);
     static void handler(QtMsgType type, const QMessageLogContext &context, const QString &message);
 
+    mutable QMutex m_mutex;
     mutable QStringList m_lines;
+    mutable QFile m_file;
+    mutable QString m_dir;
 };

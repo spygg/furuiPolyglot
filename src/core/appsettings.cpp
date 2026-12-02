@@ -1,13 +1,34 @@
 #include "appsettings.h"
 
+#include "version.h"
+
+#include <QFile>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
 
 AppSettings::AppSettings(QObject *parent)
-    : QObject(parent)
+    : QObject(parent),
+      // 必须在构造时就用 IniFormat：原来的写法是在成员构造后再调
+      // setDefaultFormat()，对已经创建的 QSettings 无效，Windows 上实际
+      // 一直写注册表，ini 文件根本不存在。
+      m_settings(QSettings::IniFormat, QSettings::UserScope,
+                 QStringLiteral(FURUI_FRENCH_ORG), QStringLiteral(FURUI_FRENCH_NAME))
 {
-    m_settings.setDefaultFormat(QSettings::IniFormat);
+    // 首次切换到 ini 时，把旧版本留在注册表/plist 里的设置搬过来，避免
+    // 主题、生词本、阅读进度在升级后重置。
+    if (!QFile::exists(m_settings.fileName())) {
+        QSettings legacy(QSettings::NativeFormat, QSettings::UserScope,
+                         QStringLiteral(FURUI_FRENCH_ORG),
+                         QStringLiteral(FURUI_FRENCH_NAME));
+        const QStringList keys = legacy.allKeys();
+        if (!keys.isEmpty()) {
+            for (const QString &key : keys)
+                m_settings.setValue(key, legacy.value(key));
+            m_settings.sync();
+            qInfo() << "[settings] 已迁移" << keys.size() << "项到" << m_settings.fileName();
+        }
+    }
 
     m_themeMode = m_settings.value(QStringLiteral("ui/themeMode"), 0).toInt();
     m_fontScale = m_settings.value(QStringLiteral("ui/fontScale"), 1.0).toDouble();

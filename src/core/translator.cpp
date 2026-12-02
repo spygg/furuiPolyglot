@@ -246,6 +246,27 @@ void Translator::translateSentence(const QString &text, int requestId)
 void Translator::onlineTranslate(const QString &text, const QString &key, int requestId,
                                  bool isWord, const QString &originalWord)
 {
+    if (m_inFlight >= kMaxInFlight) {
+        PendingTranslation pending;
+        pending.text = text;
+        pending.key = key;
+        pending.requestId = requestId;
+        pending.isWord = isWord;
+        pending.originalWord = originalWord;
+        // 查词优先于整篇翻译：用户点一个词时不该排在几十句后面。
+        if (isWord)
+            m_wordQueue.append(pending);
+        else
+            m_sentenceQueue.append(pending);
+        emit busyChanged();
+        return;
+    }
+    startOnline(text, key, requestId, isWord, originalWord);
+}
+
+void Translator::startOnline(const QString &text, const QString &key, int requestId,
+                             bool isWord, const QString &originalWord)
+{
     int provider = m_settings ? m_settings->translationProvider() : MyMemory;
     // 免费的 Google 接口在国内会 302 到验证码页；直接换国内可达的源，
     // 省掉每一次查词都白等一轮超时。
@@ -254,6 +275,22 @@ void Translator::onlineTranslate(const QString &text, const QString &key, int re
     if (provider == Youdao && !hasYoudaoCredentials())
         provider = MyMemory;
     issueOnlineRequest(provider, text, key, requestId, isWord, originalWord, true);
+}
+
+void Translator::pumpQueue()
+{
+    while (m_inFlight < kMaxInFlight) {
+        PendingTranslation pending;
+        if (!m_wordQueue.isEmpty()) {
+            pending = m_wordQueue.takeFirst();
+        } else if (!m_sentenceQueue.isEmpty()) {
+            pending = m_sentenceQueue.takeFirst();
+        } else {
+            return;
+        }
+        startOnline(pending.text, pending.key, pending.requestId, pending.isWord,
+                    pending.originalWord);
+    }
 }
 
 bool Translator::hasYoudaoCredentials() const
@@ -438,6 +475,47 @@ void Translator::finishTranslation(const QString &key, int requestId, bool isWor
     if (m_inFlight > 0)
         --m_inFlight;
     emit busyChanged();
+    pumpQueue();
+}
+
+QVariantList Translator::searchDictionary(const QString &query, int limit) const
+{
+    const QString q = normalizedWord(query);
+    QVariantList results;
+    if (q.length() < 2 || limit <= 0)
+        return results;
+
+    QList<QPair<QString, DictEntry>> hits;
+    for (auto it = m_dictionary.constBegin(); it != m_dictionary.constEnd(); ++it) {
+        if (it.key().startsWith(q) || it.key().contains(q))
+            hits.append(qMakePair(it.key(), it.value()));
+    }
+    std::sort(hits.begin(), hits.end(),
+              [&q](const QPair<QString, DictEntry> &a, const QPair<QString, DictEntry> &b) {
+        const bool aStarts = a.first.startsWith(q);
+        const bool bStarts = b.first.startsWith(q);
+        if (aStarts != bStarts)
+            return aStarts;
+        if (a.first.size() != b.first.size())
+            return a.first.size() < b.first.size();
+        return a.first < b.first;
+    });
+
+    for (const auto &hit : hits) {
+        if (results.size() >= limit)
+            break;
+        if (hit.second.meaning.isEmpty())
+            continue;
+        QVariantMap item;
+        item.insert(QStringLiteral("word"), hit.first);
+        item.insert(QStringLiteral("phonetic"), hit.second.phonetic);
+        item.insert(QStringLiteral("meaning"), hit.second.meaning);
+        item.insert(QStringLiteral("example"), hit.second.example);
+        item.insert(QStringLiteral("source"), QStringLiteral("local"));
+        item.insert(QStringLiteral("ok"), true);
+        results.append(item);
+    }
+    return results;
 }
 
 bool Translator::hasWord(const QString &word) const

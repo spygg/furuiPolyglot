@@ -2,6 +2,7 @@
 
 #include <QApplication>
 #include <QPalette>
+#include <QQmlEngine>
 #include <QStyleHints>
 
 Theme::Theme(QObject *parent)
@@ -34,12 +35,38 @@ void Theme::setUiScale(qreal scale)
     emit scaleChanged();
 }
 
-int Theme::px(qreal value) const
+void Theme::setEngine(QQmlEngine *engine)
+{
+    if (!engine) {
+        // 主窗口事件循环结束、引擎销毁之前主动释放 JS 闭包，避免 QJSValue
+        // 在引擎堆释放之后才析构（会导致退出时 heap corruption）。
+        m_pxFn = QJSValue();
+        m_fontFn = QJSValue();
+        return;
+    }
+    // Theme 是 main 里的栈对象，绝不能让 JS 引擎接管所有权并在析构时 delete。
+    QQmlEngine::setObjectOwnership(this, QQmlEngine::CppOwnership);
+    // Qt 6.11 的 QJSEngine 没有 newFunction()，这里用一段小脚本生成闭包：
+    // 函数属性本身让 QML 绑定依赖 px/font 属性，进而依赖 scaleChanged。
+    QJSValue backend = engine->newQObject(this);
+    const QJSValue factory = engine->evaluate(QStringLiteral(
+        "(function(b){ return ["
+        "function(v){ return b.scaledPx(v); },"
+        "function(v){ return b.scaledFont(v); }"
+        "]; })"));
+    QJSValueList args;
+    args.append(backend);
+    const QJSValue functions = factory.call(args);
+    m_pxFn = functions.property(0);
+    m_fontFn = functions.property(1);
+}
+
+int Theme::scaledPx(qreal value) const
 {
     return qRound(value * m_uiScale);
 }
 
-qreal Theme::font(qreal value) const
+qreal Theme::scaledFont(qreal value) const
 {
     return value * m_uiScale;
 }
@@ -120,15 +147,24 @@ void Theme::rebuildPalette()
 
 void Theme::applySystemPalette()
 {
-    if (m_mode != System)
-        return;
-    // Native controls follow the same accent so popups do not look foreign.
+    // 无论「跟随系统」还是手动浅色/深色，原生控件（文件对话框、菜单、
+    // 输入框右键菜单）都应该跟当前主题一致，否则深色界面会弹出一个白框。
     QPalette p = qApp->palette();
     p.setColor(QPalette::Window, m_bg);
     p.setColor(QPalette::WindowText, m_text);
     p.setColor(QPalette::Base, m_surface);
+    p.setColor(QPalette::AlternateBase, m_cardAlt);
     p.setColor(QPalette::Text, m_text);
+    p.setColor(QPalette::Button, m_card);
+    p.setColor(QPalette::ButtonText, m_text);
+    p.setColor(QPalette::BrightText, m_accentText);
+    p.setColor(QPalette::ToolTipBase, m_card);
+    p.setColor(QPalette::ToolTipText, m_text);
+    p.setColor(QPalette::PlaceholderText, m_faintText);
     p.setColor(QPalette::Highlight, m_accent);
     p.setColor(QPalette::HighlightedText, m_accentText);
+    p.setColor(QPalette::Link, m_link);
+    p.setColor(QPalette::Disabled, QPalette::Text, m_faintText);
+    p.setColor(QPalette::Disabled, QPalette::ButtonText, m_faintText);
     qApp->setPalette(p);
 }

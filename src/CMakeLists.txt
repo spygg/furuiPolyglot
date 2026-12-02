@@ -63,6 +63,8 @@ if(WIN32)
     configure_file("${CMAKE_CURRENT_SOURCE_DIR}/platform/windows/app.rc.in"
                    "${FURUI_WIN_RC}" @ONLY)
     target_sources(FuruiFrench PRIVATE "${FURUI_WIN_RC}")
+    # DWM 圆角/边框色（Windows 11）。
+    target_link_libraries(FuruiFrench PRIVATE dwmapi)
 endif()
 
 target_include_directories(FuruiFrench PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/core)

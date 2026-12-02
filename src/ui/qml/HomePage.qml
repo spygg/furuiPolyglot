@@ -54,7 +54,11 @@ Item {
     }
 
     // Carousel picks the freshest articles that actually have an image.
-    function heroList() {
+    // 结果缓存起来：之前每个绑定、每 6 秒轮播都会重新遍历一遍 80 条文章。
+    property var heroItems: []
+    property int heroIndex: 0
+
+    function refreshHeroItems() {
         const total = Content.articles.count
         const withImage = []
         const fallback = []
@@ -65,23 +69,29 @@ Item {
             else if (fallback.length < 5)
                 fallback.push(a)
         }
-        return withImage.length > 0 ? withImage : fallback
+        heroItems = withImage.length > 0 ? withImage : fallback
+        if (heroIndex >= heroItems.length)
+            heroIndex = 0
     }
 
-    Flickable {
+    // ListView 会自动回收离屏 delegate；之前用 Column + Repeater 会把最多
+    // 80 条新闻（连同网络图片）一次性创建出来，首页打开即卡顿、内存高。
+    ListView {
         id: flick
         anchors.fill: parent
-        contentHeight: column.implicitHeight + Theme.spaceLg
         clip: true
-        flickableDirection: Flickable.VerticalFlick
         boundsBehavior: Flickable.StopAtBounds
+        spacing: 0
+        cacheBuffer: Theme.px(480)
+        model: page.remoteCategories ? Content.articles
+             : (page.activeCategory === "全部" ? Content.articles : filteredModel)
 
-        Column {
+        header: Column {
             id: column
-            y: Theme.spaceMd
-            anchors.left: parent.left
-            anchors.right: parent.right
-            spacing: Theme.spaceMd
+            width: flick.width
+            spacing: 0
+
+            Item { width: 1; height: Theme.spaceMd }
 
             // ------------------------------------------------------
             // Hero carousel (featured articles, image-backed)
@@ -93,25 +103,33 @@ Item {
                 anchors.margins: Theme.spaceMd
                 height: heroCard.height
 
-                property int index: 0
-
                 Rectangle {
                     id: heroCard
                     anchors.left: parent.left
                     anchors.right: parent.right
-                    height: heroImage.imageStatus === Image.Ready ? Theme.px(254)
-                                                                  : column2.implicitHeight + Theme.px(60)
+                    height: Theme.px(254)
                     radius: Theme.radiusLg
                     color: Theme.card
                     border.width: 1
                     border.color: Theme.line
                     clip: true
 
+                    // 无图/离线时不要留一块纯白空板，用品牌色渐变兜底。
+                    Rectangle {
+                        anchors.fill: parent
+                        visible: heroImage.imageStatus !== Image.Ready
+                        gradient: Gradient {
+                            orientation: Gradient.Horizontal
+                            GradientStop { position: 0.0; color: Theme.goldSoft }
+                            GradientStop { position: 1.0; color: Theme.cardAlt }
+                        }
+                    }
+
                     function heroArticle() {
-                        const list = page.heroList()
+                        const list = page.heroItems
                         if (list.length === 0)
                             return null
-                        return list[Math.max(0, Math.min(hero.index, list.length - 1))]
+                        return list[Math.max(0, Math.min(page.heroIndex, list.length - 1))]
                     }
 
                     RoundedImage {
@@ -119,12 +137,13 @@ Item {
                         anchors.top: parent.top
                         anchors.left: parent.left
                         anchors.right: parent.right
-                        height: imageStatus === Image.Ready ? Theme.px(230) : 0
+                        // 高度固定，不随加载状态变化：RoundedImage 的 sourceSize
+                        // 依赖自身尺寸，若高度再依赖 imageStatus 会形成绑定循环。
+                        height: Theme.px(230)
                         source: {
                             const a = heroCard.heroArticle()
                             return a ? (a.image || "") : ""
                         }
-                        visible: imageStatus === Image.Ready
                     }
 
                     // Gradient over the image bottom so the labels stay readable.
@@ -133,7 +152,7 @@ Item {
                         anchors.left: heroImage.left
                         anchors.right: heroImage.right
                         height: Theme.px(90)
-                        visible: heroImage.visible
+                        visible: heroImage.imageStatus === Image.Ready
                         gradient: Gradient {
                             orientation: Gradient.Vertical
                             GradientStop { position: 0.0; color: "#00000000" }
@@ -143,8 +162,8 @@ Item {
 
                     Column {
                         id: column2
-                        anchors.top: heroImage.visible ? heroImage.bottom : parent.top
-                        anchors.topMargin: heroImage.visible ? -Theme.px(64) : 0
+                        anchors.top: heroImage.bottom
+                        anchors.topMargin: -Theme.px(64)
                         anchors.left: parent.left
                         anchors.right: parent.right
                         anchors.leftMargin: Theme.spaceMd
@@ -154,13 +173,13 @@ Item {
                             spacing: Theme.px(8)
                             Text {
                                 text: heroCard.heroArticle() ? (heroCard.heroArticle().category || "Actualité") : ""
-                                color: heroImage.visible ? "#6FA8FF" : Theme.link
+                                color: heroImage.imageStatus === Image.Ready ? "#6FA8FF" : Theme.link
                                 font.pixelSize: Theme.fontSm
                                 font.bold: true
                             }
                             Text {
                                 text: heroCard.heroArticle() ? page.fmtTime(heroCard.heroArticle().time) : ""
-                                color: heroImage.visible ? "#E6E6E6" : Theme.faintText
+                                color: heroImage.imageStatus === Image.Ready ? "#E6E6E6" : Theme.faintText
                                 font.pixelSize: Theme.fontSm
                             }
                         }
@@ -169,7 +188,7 @@ Item {
                             anchors.left: parent.left
                             anchors.right: parent.right
                             text: heroCard.heroArticle() ? (heroCard.heroArticle().title || "") : Settings.languageName + "新闻，边读边学"
-                            color: heroImage.visible ? "white" : Theme.text
+                            color: heroImage.imageStatus === Image.Ready ? "white" : Theme.text
                             font.pixelSize: Theme.px(22)
                             font.bold: true
                             wrapMode: Text.WordWrap
@@ -194,20 +213,20 @@ Item {
                     anchors.bottom: parent.bottom
                     anchors.bottomMargin: Theme.px(2)
                     spacing: Theme.px(6)
-                    visible: page.heroList().length > 1
+                    visible: page.heroItems.length > 1
 
                     Repeater {
-                        model: Math.min(5, page.heroList().length)
+                        model: Math.min(5, page.heroItems.length)
                         Rectangle {
-                            width: hero.index === index ? Theme.px(18) : Theme.px(6)
+                            width: page.heroIndex === index ? Theme.px(18) : Theme.px(6)
                             height: Theme.px(6)
                             radius: Theme.px(3)
-                            color: hero.index === index ? Theme.link : "#B3B9C4"
+                            color: page.heroIndex === index ? Theme.link : "#B3B9C4"
                             Behavior on width { NumberAnimation { duration: 150 } }
                             MouseArea {
                                 anchors.fill: parent
                                 anchors.margins: -Theme.px(6)
-                                onClicked: hero.index = index
+                                onClicked: page.heroIndex = index
                             }
                         }
                     }
@@ -217,13 +236,15 @@ Item {
                     id: heroTimer
                     interval: 6000
                     repeat: true
-                    running: page.heroList().length > 1 && !flick.moving
+                    running: page.heroItems.length > 1 && !flick.moving
                     onTriggered: {
-                        const n = Math.min(5, page.heroList().length)
-                        hero.index = (hero.index + 1) % n
+                        const n = Math.min(5, page.heroItems.length)
+                        page.heroIndex = (page.heroIndex + 1) % n
                     }
                 }
             }
+
+            Item { width: 1; height: Theme.spaceMd }
 
             // ------------------------------------------------------
             // Category tabs (CGTN: bold black text, no pills)
@@ -270,87 +291,78 @@ Item {
                 }
             }
 
-            // ------------------------------------------------------
-            // Article list (CGTN flat rows)
-            // ------------------------------------------------------
-            Column {
-                anchors.left: parent.left
-                anchors.right: parent.right
-                spacing: 0
+            Item { width: 1; height: Theme.spaceMd }
+        }
 
-                Repeater {
-                    id: articleList
-                    model: page.remoteCategories ? Content.articles
-                         : (page.activeCategory === "全部" ? Content.articles : filteredModel)
+        delegate: Item {
+            width: flick.width
+            height: Theme.px(96)
 
-                    delegate: Item {
-                        anchors.left: parent.left
-                        anchors.right: parent.right
-                        height: Theme.px(96)
+            RowLayout {
+                anchors.fill: parent
+                anchors.leftMargin: Theme.spaceMd
+                anchors.rightMargin: Theme.spaceMd
+                spacing: Theme.spaceMd
 
-                        RowLayout {
-                            anchors.fill: parent
-                            anchors.leftMargin: Theme.spaceMd
-                            anchors.rightMargin: Theme.spaceMd
-                            spacing: Theme.spaceMd
+                RoundedImage {
+                    Layout.preferredWidth: Theme.px(132)
+                    Layout.preferredHeight: Theme.px(80)
+                    source: model.image || ""
+                }
 
-                            RoundedImage {
-                                Layout.preferredWidth: Theme.px(132)
-                                Layout.preferredHeight: Theme.px(80)
-                                source: model.image || ""
-                            }
+                ColumnLayout {
+                    Layout.fillWidth: true
+                    Layout.fillHeight: true
+                    spacing: Theme.px(6)
 
-                            ColumnLayout {
-                                Layout.fillWidth: true
-                                Layout.fillHeight: true
-                                spacing: Theme.px(6)
-
-                                Text {
-                                    Layout.fillWidth: true
-                                    text: model.title || ""
-                                    color: Theme.text
-                                    font.pixelSize: Theme.fontMd
-                                    font.bold: true
-                                    wrapMode: Text.WordWrap
-                                    maximumLineCount: 2
-                                    elide: Text.ElideRight
-                                }
-                                RowLayout {
-                                    Layout.fillWidth: true
-                                    Text {
-                                        text: page.fmtTime(model.time)
-                                        color: Theme.faintText
-                                        font.pixelSize: Theme.fontXs
-                                    }
-                                    Text {
-                                        text: model.source || ""
-                                        color: Theme.faintText
-                                        font.pixelSize: Theme.fontXs
-                                        elide: Text.ElideRight
-                                        Layout.fillWidth: true
-                                        horizontalAlignment: Text.AlignRight
-                                    }
-                                }
-                            }
+                    Text {
+                        Layout.fillWidth: true
+                        text: model.title || ""
+                        color: Theme.text
+                        font.pixelSize: Theme.fontMd
+                        font.bold: true
+                        wrapMode: Text.WordWrap
+                        maximumLineCount: 2
+                        elide: Text.ElideRight
+                    }
+                    RowLayout {
+                        Layout.fillWidth: true
+                        Text {
+                            text: page.fmtTime(model.time)
+                            color: Theme.faintText
+                            font.pixelSize: Theme.fontXs
                         }
-
-                        Rectangle {
-                            anchors.left: parent.left
-                            anchors.right: parent.right
-                            anchors.bottom: parent.bottom
-                            anchors.leftMargin: Theme.spaceMd
-                            anchors.rightMargin: Theme.spaceMd
-                            height: 1
-                            color: Theme.line
-                        }
-
-                        MouseArea {
-                            anchors.fill: parent
-                            onClicked: page.articleRequested(model)
+                        Text {
+                            text: model.source || ""
+                            color: Theme.faintText
+                            font.pixelSize: Theme.fontXs
+                            elide: Text.ElideRight
+                            Layout.fillWidth: true
+                            horizontalAlignment: Text.AlignRight
                         }
                     }
                 }
             }
+
+            Rectangle {
+                anchors.left: parent.left
+                anchors.right: parent.right
+                anchors.bottom: parent.bottom
+                anchors.leftMargin: Theme.spaceMd
+                anchors.rightMargin: Theme.spaceMd
+                height: 1
+                color: Theme.line
+            }
+
+            MouseArea {
+                anchors.fill: parent
+                onClicked: page.articleRequested(model)
+            }
+        }
+
+        footer: Item {
+            width: flick.width
+            height: Theme.spaceLg
         }
     }
 
@@ -370,8 +382,14 @@ Item {
 
     Connections {
         target: Content
-        function onLoaded() { page.rebuildFiltered() }
+        function onLoaded() {
+            page.rebuildFiltered()
+            page.refreshHeroItems()
+        }
     }
     onActiveCategoryChanged: page.rebuildFiltered()
-    Component.onCompleted: page.rebuildFiltered()
+    Component.onCompleted: {
+        page.rebuildFiltered()
+        page.refreshHeroItems()
+    }
 }

@@ -105,6 +105,8 @@ int main(int argc, char *argv[])
 
     // 学习语言：发音人和内容源都要跟着换（词库由 Translator 自己监听设置变化）。
     speech.setLanguage(settings.learningLanguage());
+    // 首次朗读前预热一次合成引擎，省掉 200~400ms 冷启动。
+    QTimer::singleShot(1500, &speech, &Speech::warmUp);
     QObject::connect(&settings, &AppSettings::learningLanguageChanged, &speech,
                      [&speech, &settings] { speech.setLanguage(settings.learningLanguage()); });
     QObject::connect(&settings, &AppSettings::learningLanguageChanged, &content,
@@ -132,6 +134,7 @@ int main(int argc, char *argv[])
 
     QQmlApplicationEngine engine;
     engine.addImageProvider(QStringLiteral("net"), new NetImageProvider);
+    theme.setEngine(&engine);
     QQmlContext *context = engine.rootContext();
     context->setContextProperty(QStringLiteral("Settings"), &settings);
     context->setContextProperty(QStringLiteral("Theme"), &theme);
@@ -163,6 +166,14 @@ int main(int argc, char *argv[])
 
     QObject *root = engine.rootObjects().first();
     auto *window = qobject_cast<QQuickWindow *>(root);
+    if (window) {
+        // Windows 11：给无边框窗口补上系统圆角/边框色（其它平台是空实现）。
+        platform->applyWindowEffects(window, theme.isDark());
+        QObject::connect(&theme, &Theme::paletteChanged, window,
+                         [platform, window, &theme] {
+                             platform->applyWindowEffects(window, theme.isDark());
+                         });
+    }
 
     if (!initialTab.isEmpty())
         root->setProperty("currentTab", initialTab);
@@ -251,5 +262,8 @@ int main(int argc, char *argv[])
 
     QObject::connect(&app, &QApplication::aboutToQuit, &settings, &AppSettings::sync);
 
-    return app.exec();
+    const int exitCode = app.exec();
+    // 趁 QML 引擎还活着清掉 Theme 里的 JS 函数，避免退出析构顺序问题。
+    theme.setEngine(nullptr);
+    return exitCode;
 }

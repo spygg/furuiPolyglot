@@ -31,6 +31,11 @@ bool TrayController::available() const
 
 QIcon TrayController::makeIcon() const
 {
+    // 直接复用应用图标，托盘/任务栏/窗口保持一致；资源缺失时才退回手绘。
+    const QIcon appIcon(QStringLiteral(":/icons/app-256.png"));
+    if (!appIcon.isNull())
+        return appIcon;
+
     QPixmap pixmap(64, 64);
     pixmap.fill(Qt::transparent);
     QPainter painter(&pixmap);

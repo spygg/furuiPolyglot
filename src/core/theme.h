@@ -2,7 +2,10 @@
 
 #include <QColor>
 #include <QFont>
+#include <QJSValue>
 #include <QObject>
+
+class QQmlEngine;
 
 // Design tokens shared by every QML page.
 // All QML colours, sizes and fonts come from this object so the whole
@@ -22,10 +25,20 @@ public:
     bool isDark() const { return m_dark; }
     void setUiScale(qreal scale);
     qreal uiScale() const { return m_uiScale; }
+    // QML 引擎创建后注入，px/font 的 JS 函数需要由它创建。
+    void setEngine(QQmlEngine *engine);
 
     // Scale helper: every QML dimension goes through Theme.px().
-    Q_INVOKABLE int px(qreal value) const;
-    Q_INVOKABLE qreal font(qreal value) const;
+    //
+    // px/font 暴露为 QJSValue 函数属性（而不是 Q_INVOKABLE），这样 QML 绑定
+    // 读取 Theme.px 时会建立属性依赖；setUiScale() 发出 scaleChanged 后，
+    // 所有 Theme.px(...) / Theme.font(...) 绑定都会重新求值。若用
+    // Q_INVOKABLE，方法内部读的 m_uiScale 不是属性，绑定不会更新，字号缩放
+    // 只会改文字、不改尺寸，布局会错位。
+    QJSValue pxFn() const { return m_pxFn; }
+    QJSValue fontFn() const { return m_fontFn; }
+    Q_INVOKABLE int scaledPx(qreal value) const;
+    Q_INVOKABLE qreal scaledFont(qreal value) const;
     // CEFR level badge colour (A1/A2/B1/B2 …), theme aware.
     Q_INVOKABLE QColor levelColor(const QString &level) const;
 
@@ -40,8 +53,12 @@ private:
     int m_mode = System;
     bool m_dark = false;
     qreal m_uiScale = 1.0;
+    QJSValue m_pxFn;
+    QJSValue m_fontFn;
 
 public: // token properties
+    Q_PROPERTY(QJSValue px READ pxFn NOTIFY scaleChanged)
+    Q_PROPERTY(QJSValue font READ fontFn NOTIFY scaleChanged)
     Q_PROPERTY(QColor bg READ bg NOTIFY paletteChanged)
     Q_PROPERTY(QColor surface READ surface NOTIFY paletteChanged)
     Q_PROPERTY(QColor card READ card NOTIFY paletteChanged)
@@ -96,16 +113,16 @@ public: // token properties
     QColor overlay() const { return m_overlay; }
     QColor hover() const { return m_hover; }
 
-    int radiusSm() const { return px(6); }
-    int radiusMd() const { return px(10); }
-    int radiusLg() const { return px(16); }
-    int radiusXl() const { return px(22); }
-    int spaceXs() const { return px(4); }
-    int spaceSm() const { return px(8); }
-    int spaceMd() const { return px(16); }
-    int spaceLg() const { return px(24); }
-    int titleBarHeight() const { return px(56); }
-    int navBarHeight() const { return px(62); }
+    int radiusSm() const { return scaledPx(6); }
+    int radiusMd() const { return scaledPx(10); }
+    int radiusLg() const { return scaledPx(16); }
+    int radiusXl() const { return scaledPx(22); }
+    int spaceXs() const { return scaledPx(4); }
+    int spaceSm() const { return scaledPx(8); }
+    int spaceMd() const { return scaledPx(16); }
+    int spaceLg() const { return scaledPx(24); }
+    int titleBarHeight() const { return scaledPx(56); }
+    int navBarHeight() const { return scaledPx(62); }
     int fontXs() const { return qRound(11 * m_uiScale); }
     int fontSm() const { return qRound(13 * m_uiScale); }
     int fontMd() const { return qRound(15 * m_uiScale); }
