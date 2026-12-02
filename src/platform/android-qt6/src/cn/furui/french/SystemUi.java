@@ -112,13 +112,24 @@ public class SystemUi {
         Window window = activity.getWindow();
         if (window == null)
             return;
+
+        // Qt 6.11 的 Android 渲染面会整体下移一个状态栏高度，状态栏那条区域
+        // 实际露出的是 Activity 窗口背景。只切图标明暗不够，深色主题下会留下
+        // 一条亮色横条，所以这里把窗口背景/状态栏底色一起刷成主题底色。
+        final int bg = light ? 0xFFF5F6FA : 0xFF121316;
+        window.setStatusBarColor(bg);
+        final View decorView = window.getDecorView();
+        decorView.setBackgroundColor(bg);
+
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-            WindowInsetsController controller = window.getInsetsController();
-            if (controller != null) {
-                int mask = WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS
-                        | WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS;
-                controller.setSystemBarsAppearance(light ? mask : 0, mask);
-            }
+            applyLightBars(window, light);
+            // Qt 在窗口 attach / 页面切换时会重设系统栏外观，延后一帧再补一次。
+            decorView.postDelayed(new Runnable() {
+                @Override
+                public void run() {
+                    applyLightBars(activity.getWindow(), light);
+                }
+            }, 120);
             return;
         }
         View decor = window.getDecorView();
@@ -133,6 +144,19 @@ public class SystemUi {
                     : (flags & ~View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR);
         }
         decor.setSystemUiVisibility(flags);
+    }
+
+    private static void applyLightBars(Window window, boolean light) {
+        if (window == null)
+            return;
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            WindowInsetsController controller = window.getInsetsController();
+            if (controller == null)
+                return;
+            int mask = WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS
+                    | WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS;
+            controller.setSystemBarsAppearance(light ? mask : 0, mask);
+        }
     }
 
     /**
