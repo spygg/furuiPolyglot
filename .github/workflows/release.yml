@@ -272,6 +272,12 @@ jobs:
           chmod +x linuxdeploy-x86_64.dir/AppRun linuxdeploy-plugin-qt-x86_64.dir/linuxdeploy-plugin-qt appimagetool-x86_64.dir/appimagetool
           export PATH="$PWD/linuxdeploy-plugin-qt-x86_64.dir:$PWD/appimagetool-x86_64.dir:$PATH"
 
+          # 只保留 SQLite 驱动：libqsqloci 依赖 Oracle Instant Client
+          # （libclntsh.so.23.1）、libqsqlmimer 依赖 libmimerapi，runner 上都没有，
+          # linuxdeploy-plugin-qt 会因 "Could not find dependency" 整插件失败。
+          # 本项目只用 SQLite（生词本 / 设置），删掉其余驱动不影响功能。
+          find "$QT_ROOT_DIR/plugins/sqldrivers" -type f ! -name 'libqsqlite.so*' -delete 2>/dev/null || true
+
           mkdir -p AppDir/usr/share/applications AppDir/usr/share/icons/hicolor/256x256/apps
           cat > AppDir/usr/share/applications/FuruiFrench.desktop <<'EOF'
           [Desktop Entry]
@@ -319,7 +325,7 @@ jobs:
           set -e
           if [ "$rc" -ne 0 ]; then
             echo "::error::linuxdeploy failed (exit $rc)"
-            tail -n 30 linuxdeploy.log | while IFS= read -r line; do
+            grep -Ei "error|failed|could not|not found|cannot|no such" linuxdeploy.log | tail -n 40 | while IFS= read -r line; do
               echo "::error::$line"
             done
             exit "$rc"
