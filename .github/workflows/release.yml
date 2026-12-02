@@ -178,12 +178,16 @@ jobs:
           # Qt 6.11 的 libQt6Multimedia 在 Linux 上链了 PulseAudio 与 ALSA，
           # 缺 dev 包会在链接期报大量 undefined reference；linuxdeploy-plugin-qt
           # 扫描 xcb 平台插件依赖时缺 libxcb-icccm.so.4 等会直接 ERROR 退出。
+          # Qt 6.11 的 texttospeech 插件（libqtexttospeech_speechd.so）链接
+          # libspeechd.so.2；runner 默认没有 speech-dispatcher，linuxdeploy
+          # 解析插件依赖时会报 "Could not find dependency" 并整步失败。
           sudo apt-get install -y --no-install-recommends \
             libgl1-mesa-dev libxkbcommon-x11-0 libxcb-xinerama0 libxcb-cursor0 \
             libpulse-dev libasound2-dev \
             libxcb-icccm4 libxcb-image0 libxcb-keysyms1 libxcb-render-util0 \
             libxcb-shape0 libxcb-xkb1 libxcb-xfixes0 libxcb-sync1 libxcb-shm0 \
-            zlib1g-dev desktop-file-utils patchelf file
+            zlib1g-dev desktop-file-utils patchelf file \
+            libspeechd2 speech-dispatcher
 
       - name: Configure
         id: configure
@@ -325,7 +329,10 @@ jobs:
           set -e
           if [ "$rc" -ne 0 ]; then
             echo "::error::linuxdeploy failed (exit $rc)"
-            grep -Ei "error|failed|could not|not found|cannot|no such" linuxdeploy.log | tail -n 40 | while IFS= read -r line; do
+            # GitHub caps annotations at ~10 per check run, so emit only real
+            # errors (WARNING lines about dpkg copyright files are noise).
+            grep -E "ERROR|error:|fatal|Failed|failed to|cannot open|No such file" linuxdeploy.log \
+              | grep -v "WARNING" | tail -n 8 | while IFS= read -r line; do
               echo "::error::$line"
             done
             exit "$rc"
