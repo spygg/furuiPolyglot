@@ -1,0 +1,39 @@
+{
+  "_comment": "Optional remote sources. Bundled articles are always available offline. The JSON news endpoint mimics CGTN app-api responses; RSS brings real French news into the reader (sentences are translated on demand).",
+  "news": {
+    "enabled": false,
+    "url": "https://example.com/api/news?lang=fr",
+    "root": "articles",
+    "fields": {
+      "id": "id",
+      "title": "title",
+      "summary": "summary",
+      "category": "category",
+      "time": "published_at",
+      "image": "cover",
+      "source": "source",
+      "sentences": "sentences",
+      "translations": "translations"
+    }
+  },
+  "rss": {
+    "enabled": true,
+    "feeds": [
+      {
+        "url": "https://www.france24.com/fr/rss",
+        "source": "France 24",
+        "limit": 10
+      },
+      {
+        "url": "https://www.rfi.fr/fr/rss",
+        "source": "RFI",
+        "limit": 8
+      },
+      {
+        "url": "https://www.lemonde.fr/rss/une.xml",
+        "source": "Le Monde",
+        "limit": 8
+      }
+    ]
+  }
+}

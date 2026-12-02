@@ -1,0 +1,64 @@
+<?xml version="1.0"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    package="cn.furui.french"
+    android:installLocation="auto"
+    android:versionCode="-- %%INSERT_VERSION_CODE%% --"
+    android:versionName="-- %%INSERT_VERSION_NAME%% --">
+    <!-- 权限按实际用途手写（参照 furuibili，不走 %%INSERT_PERMISSIONS，
+         避免多媒体模块塞进 CAMERA/RECORD_AUDIO 等无关授权项）。 -->
+    <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
+    <!-- %%INSERT_FEATURES -->
+
+    <supports-screens
+        android:anyDensity="true"
+        android:largeScreens="true"
+        android:normalScreens="true"
+        android:smallScreens="true"
+        android:xlargeScreens="true" />
+
+    <application
+        android:name="org.qtproject.qt.android.bindings.QtApplication"
+        android:hardwareAccelerated="true"
+        android:label="@string/app_name"
+        android:icon="@mipmap/ic_launcher"
+        android:allowBackup="true"
+        android:largeHeap="true"
+        android:usesCleartextTraffic="true">
+        <!-- usesCleartextTraffic：部分直播源/RSS 站点仍是 http，Android 9+ 默认禁明文。 -->
+
+        <!-- TV/Radio 后台播放：Qt 默认切后台冻结事件循环（QT_BLOCK_EVENT_LOOPS_WHEN_SUSPENDED=1），
+             置 true 让 Activity 不可见时 MediaPlayer / QTimer / 网络回调继续跑。
+             Qt 6.11 的 QtLoader 按 ComponentInfo(ActivityInfo) 读元数据，两处都写才稳妥。 -->
+        <meta-data
+            android:name="android.app.background_running"
+            android:value="true" />
+
+        <activity
+            android:name="cn.furui.french.FuruiActivity"
+            android:configChanges="orientation|uiMode|screenLayout|screenSize|smallestScreenSize|layoutDirection|locale|fontScale|keyboard|keyboardHidden|navigation|mcc|mnc|density"
+            android:label="@string/app_name"
+            android:launchMode="singleTop"
+            android:screenOrientation="portrait"
+            android:resizeableActivity="true"
+            android:windowSoftInputMode="adjustResize"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+
+            <meta-data
+                android:name="android.app.lib_name"
+                android:value="-- %%INSERT_APP_LIB_NAME%% --" />
+            <meta-data
+                android:name="android.app.arguments"
+                android:value="-- %%INSERT_APP_ARGUMENTS%% --" />
+            <meta-data
+                android:name="android.app.background_running"
+                android:value="true" />
+        </activity>
+    </application>
+</manifest>

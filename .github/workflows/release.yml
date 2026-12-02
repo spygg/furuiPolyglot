@@ -1,0 +1,467 @@
+name: Build & Release
+
+# 两条路径都会构建三桌面产物 + Android APK，由独立 release job 汇总到同一个 Release：
+#   1. push v* 标签 —— 常规发版入口；
+#   2. workflow_dispatch 且带 tag 输入 —— 供 tag.yml 在「用 GITHUB_TOKEN 创建 tag」后
+#      显式触发。GitHub 规定 GITHUB_TOKEN 推的 tag 不会再触发 push 事件（防循环），
+#      所以自动打 tag 必须走 dispatch，否则只有 tag 没有产物。
+# 手动运行且不带 tag：只产出 workflow artifacts，方便先验证流水线再打 tag。
+#
+# 结构参照 furuimusic 的 .github/workflows/release.yml：各构建 job 只上传
+# artifact，release job 统一发布，避免并发写同一个 release 互相覆盖。
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: '要发布的 tag（如 v1.2.0）；留空则只构建 artifacts，不发 Release'
+        required: false
+        type: string
+        default: ''
+
+permissions:
+  contents: write
+
+# push 事件与 dispatch 事件的 github.ref 不同（前者是 tag、后者是分支），
+# 用「实际发布的 tag」做分组，避免不同 tag 的发布互相排队或互相取消。
+# 统一写 github.event.inputs.tag 而不是 inputs.tag：inputs 上下文只在
+# workflow_dispatch / workflow_call 下存在，push tag 触发时取它会有解析风险。
+env:
+  RELEASE_TAG: ${{ github.event.inputs.tag || (github.ref_type == 'tag' && github.ref_name) || '' }}
+
+concurrency:
+  group: release-${{ github.event.inputs.tag || github.ref_name }}
+  cancel-in-progress: false
+
+jobs:
+  # 版本号唯一事实来源是 src/core/version.h；tag 必须与它一致，
+  # 否则 APK 的 versionCode/versionName 与已装版本相同，用户装了不生效。
+  manifest:
+    name: Verify version
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.inputs.tag != '' && github.event.inputs.tag || github.ref }}
+
+      - name: Check version.h
+        run: |
+          v=$(sed -n 's/^#define FURUI_FRENCH_VERSION "\([0-9][0-9.]*\)".*/\1/p' src/core/version.h | head -n 1)
+          test -n "$v" || { echo "::error::src/core/version.h 缺少 FURUI_FRENCH_VERSION"; exit 1; }
+          echo "version.h=$v"
+          tag="${RELEASE_TAG#v}"
+          if [ -n "$tag" ]; then
+            if [ "$tag" != "$v" ]; then
+              echo "::error::发布 tag ($tag) 与 version.h ($v) 不一致"
+              exit 1
+            fi
+            echo "release tag=$RELEASE_TAG"
+          else
+            echo "artifact-only run，跳过 tag / version.h 一致性校验"
+          fi
+
+  build:
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # 桌面三条腿统一 Qt **6.11.1**：与本地主交付（Qt 6.11.1 + MinGW 13.1）
+          # 和 Android job 完全一致，避免「本地好、流水线包坏」的版本错配问题。
+          # aqtinstall / install-qt-action 不支持 6.11 的 desktop 新布局
+          # （qt6_6111/qt6_6111_mingw/…），统一改走仓库内镜像直装脚本。
+          # archdir 是解包后的 kit 目录名，由 install_qt_mirror.sh 决定。
+          - name: Windows (MinGW 13.1 x64)
+            key: windows-x64
+            os: windows-2022
+            qt: '6.11.1'
+            archdir: mingw_64
+            component: DesktopWindows
+            artifact: FuruiFrench-windows-x64.zip
+          - name: Linux (x86_64)
+            key: linux-x86_64
+            os: ubuntu-22.04
+            qt: '6.11.1'
+            archdir: gcc_64
+            component: DesktopLinux
+            artifact: FuruiFrench-linux-x86_64.AppImage
+          - name: macOS (x86_64)
+            key: macos-x86_64
+            os: macos-15-intel
+            qt: '6.11.1'
+            archdir: macos
+            component: DesktopMac
+            artifact: FuruiFrench-macos-x86_64.zip
+
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.inputs.tag != '' && github.event.inputs.tag || github.ref }}
+
+      # 桌面 Qt kit 走仓库内镜像脚本（与 Android job 同一份）：aqtinstall 对 6.11
+      # 新布局解析失败，而版本必须与本地主交付严格一致。脚本按 <ver>/<archdir>
+      # 解包，与 install-qt-action 的目录布局相同；这里手动补齐 QT_ROOT_DIR/PATH
+      #（后续 Configure/Deploy 步骤都靠这两个环境变量定位工具）。
+      - name: Install Qt ${{ matrix.qt }} (mirror)
+        shell: bash
+        run: |
+          set -euo pipefail
+          # 7z：Ubuntu 走 apt；macOS runner 自带 p7zip 但不一定有 7z 命令，兜底 brew
+          if ! command -v 7z >/dev/null 2>&1 && ! command -v 7za >/dev/null 2>&1 \
+             && [ ! -f "/c/Program Files/7-Zip/7z.exe" ]; then
+            if [ "$RUNNER_OS" = "Linux" ]; then
+              sudo apt-get update -qq
+              sudo apt-get install -y --no-install-recommends p7zip-full
+            else
+              brew install p7zip
+            fi
+          fi
+          bash src/scripts/install_qt_mirror.sh \
+            --version "${{ matrix.qt }}" \
+            --components "${{ matrix.component }}" \
+            --outdir "${{ runner.temp }}/Qt"
+          QTDIR="${{ runner.temp }}/Qt/${{ matrix.qt }}/${{ matrix.archdir }}"
+          test -d "$QTDIR" || { echo "::error::Qt kit 目录不存在: $QTDIR"; exit 1; }
+          echo "QT_ROOT_DIR=$QTDIR" >> "$GITHUB_ENV"
+          echo "$QTDIR/bin" >> "$GITHUB_PATH"
+
+      # Qt 包本身不含编译器：Windows 额外装 MinGW 13.1 工具链（tools_mingw1310）。
+      # 工具包是 meta 包（Updates.xml 里只有 MetadataName），镜像脚本不解析，
+      # 交给 aqtinstall 装 —— 它只负责工具，不碰 Qt 本体，版本错配风险为零。
+      - name: Install MinGW 13.1 toolchain (Windows)
+        if: matrix.key == 'windows-x64'
+        shell: bash
+        run: |
+          set -euo pipefail
+          python -m pip install --upgrade aqtinstall
+          python -m aqt install-tool windows desktop tools_mingw1310 \
+            qt.tools.win64_mingw1310 -O "${{ runner.temp }}/Qt"
+          TOOLDIR="$(ls -d "${{ runner.temp }}"/Qt/Tools/mingw1310* 2>/dev/null | head -1)"
+          [ -n "$TOOLDIR" ] || { echo "::error::未找到 MinGW 工具链目录"; exit 1; }
+          echo "$TOOLDIR/bin" >> "$GITHUB_PATH"
+          echo "MINGW_BIN=$TOOLDIR/bin" >> "$GITHUB_ENV"
+
+      - name: Install Linux runtime deps
+        if: matrix.key == 'linux-x86_64'
+        run: |
+          sudo apt-get update
+          # Qt 6.11 的 libQt6Multimedia 在 Linux 上链了 PulseAudio 与 ALSA，
+          # 缺 dev 包会在链接期报大量 undefined reference；linuxdeploy-plugin-qt
+          # 扫描 xcb 平台插件依赖时缺 libxcb-icccm.so.4 等会直接 ERROR 退出。
+          sudo apt-get install -y --no-install-recommends \
+            libgl1-mesa-dev libxkbcommon-x11-0 libxcb-xinerama0 libxcb-cursor0 \
+            libpulse-dev libasound2-dev \
+            libxcb-icccm4 libxcb-image0 libxcb-keysyms1 libxcb-render-util0 \
+            libxcb-shape0 libxcb-xkb1 libxcb-xfixes0 libxcb-sync1 libxcb-shm0 \
+            zlib1g-dev desktop-file-utils patchelf file
+
+      - name: Configure
+        id: configure
+        shell: bash
+        run: |
+          set -o pipefail
+          EXTRA=""
+          if [ "${{ matrix.key }}" = "windows-x64" ]; then
+            # runner 默认 MSVC 生成器；Qt 6 配套的 MinGW 13.1 不在默认 PATH
+            EXTRA="-G Ninja -DCMAKE_C_COMPILER=gcc -DCMAKE_CXX_COMPILER=g++"
+            export PATH="$MINGW_BIN:$PATH"
+          fi
+          echo "QT_ROOT_DIR=$QT_ROOT_DIR  MINGW_BIN=${MINGW_BIN:-}"
+          cmake -S . -B build -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_PREFIX_PATH="$QT_ROOT_DIR" $EXTRA 2>&1 | tee cmake-configure.log
+
+      # 日志下载 API 对匿名请求要求仓库 admin 权限；把关键错误行写成 annotation，
+      # 这样即使构建再次失败，也能从公开的 check-runs/annotations 接口读到原因。
+      - name: Configure failure diagnostics
+        if: failure() && steps.configure.outcome == 'failure'
+        shell: bash
+        run: |
+          {
+            echo "QT_ROOT_DIR=$QT_ROOT_DIR  MINGW_BIN=${MINGW_BIN:-}"
+            grep -A 5 -Ei "CMake Error|Could NOT find|not found|FATAL|error:|No such file" cmake-configure.log | head -n 24 || true
+          } | while IFS= read -r line; do
+            line="${line//%/%25}"
+            echo "::error::$line"
+          done
+
+      - name: Build
+        shell: bash
+        run: |
+          if [ "${{ matrix.key }}" = "windows-x64" ]; then
+            export PATH="$MINGW_BIN:$PATH"
+          fi
+          cmake --build build --config Release --parallel
+
+      # ---------------- Windows：windeployqt ----------------
+      - name: Deploy (Windows)
+        if: matrix.key == 'windows-x64'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          if ($env:MINGW_BIN) { $env:PATH = "$env:MINGW_BIN;$env:PATH" }
+          New-Item -ItemType Directory -Force -Path dist | Out-Null
+          Copy-Item build\FuruiFrench.exe dist\
+          # 不加 --qmldir 时 QtQuick / Controls 模块不会被复制，程序启动即白屏
+          windeployqt --no-translations --qmldir src\ui\qml dist\FuruiFrench.exe
+          Compress-Archive -Path dist\* -DestinationPath ${{ matrix.artifact }} -Force
+          Get-Item ${{ matrix.artifact }} -ErrorAction SilentlyContinue | Select-Object Name,Length
+
+      # ---------------- Linux：linuxdeploy + AppImage ----------------
+      - name: Deploy (Linux)
+        if: matrix.key == 'linux-x86_64'
+        shell: bash
+        run: |
+          set -euo pipefail
+          wget -q --tries=5 --timeout=30 \
+            https://github.com/linuxdeploy/linuxdeploy/releases/download/continuous/linuxdeploy-x86_64.AppImage
+          wget -q --tries=5 --timeout=30 \
+            https://github.com/linuxdeploy/linuxdeploy-plugin-qt/releases/download/1-alpha-20240109-1/linuxdeploy-plugin-qt-x86_64.AppImage
+          wget -q --tries=5 --timeout=30 \
+            https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-x86_64.AppImage
+          chmod +x *.AppImage
+          # runner 没有 FUSE：全部解包后直接用 AppRun
+          for f in linuxdeploy-x86_64.AppImage linuxdeploy-plugin-qt-x86_64.AppImage appimagetool-x86_64.AppImage; do
+            ./$f --appimage-extract >/dev/null
+            mv squashfs-root "${f%.AppImage}.dir"
+          done
+          # linuxdeploy 会优先执行当前目录下的 *-plugin-*.AppImage，先移走
+          mkdir -p .tools && mv *.AppImage .tools/
+          cp linuxdeploy-plugin-qt-x86_64.dir/AppRun linuxdeploy-plugin-qt-x86_64.dir/linuxdeploy-plugin-qt
+          cp appimagetool-x86_64.dir/AppRun appimagetool-x86_64.dir/appimagetool
+          chmod +x linuxdeploy-x86_64.dir/AppRun linuxdeploy-plugin-qt-x86_64.dir/linuxdeploy-plugin-qt appimagetool-x86_64.dir/appimagetool
+          export PATH="$PWD/linuxdeploy-plugin-qt-x86_64.dir:$PWD/appimagetool-x86_64.dir:$PATH"
+
+          mkdir -p AppDir/usr/share/applications AppDir/usr/share/icons/hicolor/256x256/apps
+          cat > AppDir/usr/share/applications/FuruiFrench.desktop <<'EOF'
+          [Desktop Entry]
+          Type=Application
+          Name=FuruiFrench
+          Comment=Learn French with CGTN news, TV and radio
+          Exec=FuruiFrench
+          Icon=FuruiFrench
+          Categories=Education;AudioVideo;
+          EOF
+          cp src/platform/icons/app-256.png AppDir/usr/share/icons/hicolor/256x256/apps/FuruiFrench.png
+
+          export QMAKE="$QT_ROOT_DIR/bin/qmake"
+          export QML_SOURCES_PATHS="$PWD/src/ui/qml"
+          ./linuxdeploy-x86_64.dir/AppRun --appdir AppDir --executable build/FuruiFrench \
+            --desktop-file AppDir/usr/share/applications/FuruiFrench.desktop \
+            --icon-file src/platform/icons/app-256.png \
+            --plugin qt --output appimage
+          mv FuruiFrench*.AppImage ${{ matrix.artifact }}
+          test -f ${{ matrix.artifact }}
+
+      # ---------------- macOS：macdeployqt ----------------
+      - name: Deploy (macOS)
+        if: matrix.key == 'macos-x86_64'
+        shell: bash
+        run: |
+          set -o pipefail
+          test -d build/FuruiFrench.app
+          # QML 在 qrc 里，macdeployqt 必须靠 -qmldir 才知道要复制哪些 QtQuick 模块
+          macdeployqt build/FuruiFrench.app -qmldir="$PWD/src/ui/qml" -verbose=1
+          test -d build/FuruiFrench.app/Contents/Frameworks
+          ditto -c -k --sequesterRsrc --keepParent build/FuruiFrench.app ${{ matrix.artifact }}
+          test -f ${{ matrix.artifact }}
+
+      - name: Upload artifact
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.key }}
+          path: ${{ matrix.artifact }}
+          if-no-files-found: error
+
+  # ==========================================================================
+  # Android arm64-v8a：qt-cmake 配置 → FuruiFrench_make_apk → zipalign + apksigner。
+  # 签名优先用 RELEASE_* secrets（四项齐全才启用），缺失时打 warning 并回退仓库内
+  # 随附的固定开发 keystore —— 只保证可安装，不是正式发布签名。
+  # ==========================================================================
+  build-android:
+    name: Android arm64-v8a
+    runs-on: ubuntu-22.04
+    timeout-minutes: 120
+    env:
+      # 必须与本地构建一致（本地 = Qt 6.11.1 + NDK 27.2）。Qt 6.11 的 gradle 模板
+      # 带进 androidx.core:1.17.0，要求 compileSdk ≥ 36；androiddeployqt 用已安装的
+      # 最高 platform 当 compileSdk，所以 SDK 侧必须装 android-36（targetSdk 仍是
+      # CMake 里的 34，不影响运行时行为）。host kit 同版本，避免 qmlcachegen 错配。
+      QT_VERSION: '6.11.1'
+      ANDROID_BUILD_TOOLS: '36.0.0'
+      ANDROID_PLATFORM: 'android-36'
+      ANDROID_NDK_VER: '27.2.12479018'
+      ARTIFACT: FuruiFrench-android-arm64-v8a.apk
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.inputs.tag != '' && github.event.inputs.tag || github.ref }}
+
+      - name: JDK 17 (Gradle)
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      # Qt 6.8+ 的 Android kit 已从 <host>_x86/android 移到 all_os/android/，旧树内容
+      # 已清空，aqtinstall 3.3.0（install-qt-action 默认）不支持新布局 —— CI 上就是
+      # "No latest version available for this request"。改用仓库内镜像直装脚本：
+      # 读 Updates.xml 逐包下载、sha1 校验、7z 解包到 install-qt-action 同款目录布局
+      #（默认组件 Android,Multimedia，产物 <outdir>/<ver>/android_arm64_v8a 含 qtmultimedia）。
+      - name: Install Qt 6 Android kit (mirror)
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends p7zip-full
+          bash src/scripts/install_qt_mirror.sh \
+            --version "$QT_VERSION" \
+            --outdir "${{ runner.temp }}/Qt"
+
+      # 后面的 host kit 步骤与 Android kit 同根目录，这里显式记下路径，
+      # 供 build_android_linux.sh 用（不依赖 QT_ROOT_DIR，它含义会随步骤变化）。
+      - name: Save Android Qt kit path
+        run: echo "QT_ANDROID_KIT=${{ runner.temp }}/Qt/${{ env.QT_VERSION }}/android_arm64_v8a" >> "$GITHUB_ENV"
+
+      # 交叉编译 host kit（QT_HOST_PATH）也走镜像脚本：aqtinstall 对 6.11 的 desktop
+      # 新布局（linux_x64/desktop/qt6_6111/qt6_6111/，解包到 gcc_64/）支持不全，
+      # 且 host 与 target 必须同版本（qmlcachegen 字节码格式）。
+      - name: Install Qt 6 host kit (QT_HOST_PATH, mirror)
+        shell: bash
+        run: |
+          set -euo pipefail
+          bash src/scripts/install_qt_mirror.sh \
+            --version "$QT_VERSION" \
+            --outdir "${{ runner.temp }}/Qt" \
+            --components HostLinux
+
+      - name: Save host Qt kit path
+        run: echo "QT_HOST_KIT=${{ runner.temp }}/Qt/${{ env.QT_VERSION }}/gcc_64" >> "$GITHUB_ENV"
+
+      - name: Install NDK + build-tools
+        run: |
+          set -euo pipefail
+          SDK="${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}"
+          echo "ANDROID_SDK_ROOT=$SDK" >> "$GITHUB_ENV"
+          yes | "$SDK/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
+          "$SDK/cmdline-tools/latest/bin/sdkmanager" \
+            "ndk;${ANDROID_NDK_VER}" "build-tools;${ANDROID_BUILD_TOOLS}" \
+            "platforms;${ANDROID_PLATFORM}" "platforms;android-34" > /dev/null
+          echo "ANDROID_NDK_ROOT=$SDK/ndk/${ANDROID_NDK_VER}" >> "$GITHUB_ENV"
+
+          # Qt for Android 不带 OpenSSL：APK 里少了 libssl_3 / libcrypto_3，
+          # QSslSocket 会报 "No functional TLS backend was found"，
+          # 表现是首页空、翻译和 RSS 全部失败 —— 全是 https 失败。
+          # 放到 RUNNER_TEMP 而不是写 $SDK，免去权限问题；CMake 认
+          # ANDROID_OPENSSL_DIR 环境变量（本机默认找 $SDK/android_openssl）。
+          git clone --depth 1 https://github.com/KDAB/android_openssl.git "$RUNNER_TEMP/android_openssl"
+          test -f "$RUNNER_TEMP/android_openssl/ssl_3/arm64-v8a/libssl_3.so" \
+            || { echo "::error::android_openssl 里没有 arm64-v8a 的 libssl_3.so"; exit 1; }
+          echo "ANDROID_OPENSSL_DIR=$RUNNER_TEMP/android_openssl" >> "$GITHUB_ENV"
+
+      - name: Build APK
+        id: build_apk
+        run: |
+          set -euo pipefail
+          # 直接用前面存到 $GITHUB_ENV 的两个 kit 路径，别让脚本去猜 QT_ROOT_DIR。
+          export QT_ANDROID="$QT_ANDROID_KIT"
+          export QT_HOST="$QT_HOST_KIT"
+          test -x "$QT_ANDROID/bin/qt-cmake" \
+            || { echo "::error::Android Qt kit 路径无效：$QT_ANDROID"; exit 1; }
+          test -d "$QT_HOST" || { echo "::error::桌面 Qt kit 路径无效：$QT_HOST"; exit 1; }
+          # Qt 6.11 的 Linux 包里 qmlcachegen 在 libexec/（6.8 及更早在 bin/）
+          if [ ! -f "$QT_HOST/bin/qmlcachegen" ] && [ ! -f "$QT_HOST/libexec/qmlcachegen" ]; then
+            echo "::error::host kit 里找不到 qmlcachegen：$QT_HOST"
+            exit 1
+          fi
+          bash src/scripts/build_android_linux.sh 2>&1 | tee android-build.log
+          # 脚本产出的是「未签名」包（-unsigned.apk），签名后才是 ARTIFACT。
+          UNSIGNED_APK="bin_android/FuruiFrench-android-arm64-v8a-unsigned.apk"
+          test -f "$UNSIGNED_APK"
+          # 打包后必须能看到 TLS 库，否则装到真机上就是个连不上网的壳
+          unzip -l "$UNSIGNED_APK" | grep -q "lib/arm64-v8a/libssl_3.so" \
+            || { echo "::error::APK 缺少 libssl_3.so —— 真机上所有 https 请求都会失败"; exit 1; }
+          unzip -l "$UNSIGNED_APK" | grep -q "lib/arm64-v8a/libcrypto_3.so" \
+            || { echo "::error::APK 缺少 libcrypto_3.so"; exit 1; }
+
+      - name: Build APK failure diagnostics
+        if: failure() && steps.build_apk.outcome == 'failure'
+        run: |
+          {
+            echo "QT_ANDROID_KIT=$QT_ANDROID_KIT  QT_HOST_KIT=$QT_HOST_KIT"
+            grep -Ei "error|failed|not found|No such file|CMake Error|Exception|ninja:|FAILED:" android-build.log | tail -n 20 || true
+            tail -n 20 android-build.log || true
+          } | while IFS= read -r line; do
+            line="${line//%/%25}"
+            echo "::error::$line"
+          done
+
+      - name: Sign APK
+        env:
+          KS_B64: ${{ secrets.RELEASE_KEYSTORE_B64 }}
+          KS_PASS: ${{ secrets.RELEASE_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.RELEASE_KEY_ALIAS }}
+          KEY_PASS: ${{ secrets.RELEASE_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          SDK="${ANDROID_SDK_ROOT}"
+          BT="$SDK/build-tools/${ANDROID_BUILD_TOOLS}"
+          # 用脚本统一拷贝出来的未签名包，不写死 Qt 的 android-build 目录
+          #（Qt 6.11 在 build/android/src/android-build，6.8 在 build/android/android-build）。
+          UNSIGNED="bin_android/FuruiFrench-android-arm64-v8a-unsigned.apk"
+          test -f "$UNSIGNED"
+          OUT="bin_android/${ARTIFACT}"
+
+          if [ -n "${KS_B64}" ] && [ -n "${KS_PASS}" ] && [ -n "${KEY_ALIAS}" ] && [ -n "${KEY_PASS}" ]; then
+            echo "using RELEASE_* secrets"
+            echo "$KS_B64" | base64 -d > /tmp/release.keystore
+            KS=/tmp/release.keystore
+            "$BT/zipalign" -f -p 4 "$UNSIGNED" /tmp/aligned.apk
+            "$BT/apksigner" sign --ks "$KS" --ks-key-alias "$KEY_ALIAS" \
+              --ks-pass "pass:$KS_PASS" --key-pass "pass:$KEY_PASS" \
+              --v1-signing-enabled true --v2-signing-enabled true \
+              --out "$OUT" /tmp/aligned.apk
+          else
+            echo "::warning::RELEASE_* secrets 未配置，回退仓库内固定开发 keystore（仅保证可安装，升级覆盖不受保障）"
+            KS=src/platform/android-qt6/furui-french.keystore
+            "$BT/zipalign" -f -p 4 "$UNSIGNED" /tmp/aligned.apk
+            "$BT/apksigner" sign --ks "$KS" --ks-key-alias furuifrench \
+              --ks-pass pass:android --key-pass pass:android \
+              --v1-signing-enabled true --v2-signing-enabled true \
+              --out "$OUT" /tmp/aligned.apk
+          fi
+          "$BT/apksigner" verify "$OUT"
+          ls -l "$OUT"
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: android-arm64-v8a
+          path: bin_android/${{ env.ARTIFACT }}
+          if-no-files-found: error
+
+  # -------------------------------------------------------------- Release ----
+  release:
+    name: Publish release
+    if: startsWith(github.ref, 'refs/tags/') || github.event.inputs.tag != ''
+    needs: [manifest, build, build-android]
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+
+      - uses: softprops/action-gh-release@v2
+        with:
+          # dispatch 时 github.ref 是分支，必须显式指定要发布到哪个 tag
+          tag_name: ${{ github.event.inputs.tag || github.ref_name }}
+          generate_release_notes: true
+          files: |
+            artifacts/**/*.zip
+            artifacts/**/*.AppImage
+            artifacts/**/*.apk
+          fail_on_unmatched_files: false

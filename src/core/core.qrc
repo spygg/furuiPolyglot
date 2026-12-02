@@ -1,0 +1,7 @@
+<RCC>
+    <qresource prefix="/data">
+        <file alias="content.json">data/content.json</file>
+        <file alias="frzh.json">data/frzh.json</file>
+        <file alias="sources.json">data/sources.json</file>
+    </qresource>
+</RCC>

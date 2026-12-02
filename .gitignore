@@ -1,0 +1,23 @@
+# ---- build outputs ----
+build*/
+bin-android/
+bin_android/
+*.apk
+
+# ---- logs / scratch ----
+*.log
+f_*.png
+
+# ---- reference material (CGTN apk, jadx decompile, reference clients) ----
+reference/
+
+# ---- Qt / IDE ----
+CMakeLists.txt.user*
+*.pro.user*
+.vscode/
+.idea/
+.DS_Store
+
+# ---- gradle (generated inside build dirs, but keep it safe) ----
+.gradle/
+local.properties

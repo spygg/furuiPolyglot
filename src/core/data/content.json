@@ -1,0 +1,305 @@
+{
+  "articles": [
+    {
+      "id": "a1",
+      "title": "La Chine lance une nouvelle initiative pour le climat",
+      "summary": "Le pays renforce ses efforts pour protéger l'environnement et développer les énergies propres.",
+      "category": "环境",
+      "time": "2026-12-01 09:20",
+      "source": "CGTN Français",
+      "image": "",
+      "sentences": [
+        "La Chine a annoncé une nouvelle initiative nationale pour protéger le climat.",
+        "Le plan vise à réduire les émissions de carbone dans les grandes villes.",
+        "De nombreuses entreprises ont déjà commencé à utiliser des énergies propres.",
+        "Les transports publics deviennent plus modernes et plus accessibles.",
+        "Selon les experts, cette politique montre une forte volonté de changement."
+      ],
+      "translations": [
+        "中国宣布了一项新的全国性气候保护倡议。",
+        "该计划旨在减少大城市的碳排放。",
+        "许多企业已经开始使用清洁能源。",
+        "公共交通正变得更加现代化和便利。",
+        "专家表示，这一政策展现了强烈的变革意愿。"
+      ]
+    },
+    {
+      "id": "a2",
+      "title": "L'économie affiche une croissance stable au troisième trimestre",
+      "summary": "Les chiffres officiels montrent une progression régulière de la production et de la consommation.",
+      "category": "经济",
+      "time": "2026-11-30 18:05",
+      "source": "CGTN Français",
+      "image": "",
+      "sentences": [
+        "L'économie a maintenu une croissance stable au cours du troisième trimestre.",
+        "La production industrielle a augmenté de manière régulière.",
+        "La consommation des ménages reste un moteur important du développement.",
+        "Le commerce international a également retrouvé de la dynamique.",
+        "Les analystes estiment que la tendance positive devrait se poursuivre."
+      ],
+      "translations": [
+        "第三季度经济保持稳定增长。",
+        "工业生产稳步提升。",
+        "居民消费仍是发展的重要动力。",
+        "国际贸易也重新焕发出活力。",
+        "分析人士认为，这一积极趋势有望延续。"
+      ]
+    },
+    {
+      "id": "a3",
+      "title": "Un festival de culture française séduit les visiteurs à Beijing",
+      "summary": "Films, musique et gastronomie: le rendez-vous culturel attire un public nombreux.",
+      "category": "文化",
+      "time": "2026-11-29 14:30",
+      "source": "CGTN Français",
+      "image": "",
+      "sentences": [
+        "Un festival de culture française a ouvert ses portes à Beijing ce week-end.",
+        "Les visiteurs ont découvert des films, de la musique et de la gastronomie.",
+        "Des échanges entre artistes chinois et français ont eu lieu pendant l'événement.",
+        "Le public a particulièrement apprécié les projections en plein air.",
+        "Cet événement renforce l'amitié entre les deux pays."
+      ],
+      "translations": [
+        "法国文化节本周末在北京开幕。",
+        "参观者领略了电影、音乐和美食。",
+        "活动期间，中法艺术家进行了交流。",
+        "观众尤其喜欢露天放映活动。",
+        "这次活动增进了两国之间的友谊。"
+      ]
+    },
+    {
+      "id": "a4",
+      "title": "Les trains à grande vitesse connectent de nouvelles régions",
+      "summary": "Une ligne ferroviaire ouverte récemment réduit le temps de trajet entre plusieurs villes.",
+      "category": "科技",
+      "time": "2026-11-28 11:10",
+      "source": "CGTN Français",
+      "image": "",
+      "sentences": [
+        "Une nouvelle ligne de train à grande vitesse a été mise en service.",
+        "Elle relie plusieurs villes du centre et de l'ouest du pays.",
+        "Le temps de trajet a été réduit de plusieurs heures.",
+        "Les habitants profitent désormais de déplacements plus rapides et plus confortables.",
+        "Ce projet illustre le développement rapide des infrastructures."
+      ],
+      "translations": [
+        "一条新的高铁线路正式通车。",
+        "它连接了中部和西部的多座城市。",
+        "行程时间缩短了数小时。",
+        "居民如今能享受更快捷、更舒适的出行。",
+        "该项目体现了基础设施的快速建设。"
+      ]
+    },
+    {
+      "id": "a5",
+      "title": "La langue française gagne de nouveaux locuteurs dans le monde",
+      "summary": "L'enseignement du français se développe dans plusieurs pays, porté par la culture et les échanges.",
+      "category": "社会",
+      "time": "2026-11-27 16:45",
+      "source": "CGTN Français",
+      "image": "",
+      "sentences": [
+        "Le nombre de personnes qui apprennent le français augmente chaque année.",
+        "Dans de nombreuses écoles, le français est proposé dès le plus jeune âge.",
+        "Les échanges culturels jouent un rôle important dans cette tendance.",
+        "Les jeunes sont attirés par la littérature, le cinéma et la musique francophones.",
+        "Apprendre une langue, c'est aussi découvrir une autre façon de voir le monde."
+      ],
+      "translations": [
+        "学习法语的人数每年都在增加。",
+        "在许多学校，法语教学从很小的时候就开始了。",
+        "文化交流在这一趋势中发挥着重要作用。",
+        "年轻人被法语文学、电影和音乐所吸引。",
+        "学习一门语言，也是发现另一种看待世界的方式。"
+      ]
+    },
+    {
+      "id": "a6",
+      "title": "CGTN Français: regarder le monde avec un regard neuf",
+      "summary": "La chaîne propose des reportages et des émissions pour apprendre le français en contexte.",
+      "category": "媒体",
+      "time": "2026-11-26 08:15",
+      "source": "CGTN Français",
+      "image": "",
+      "sentences": [
+        "CGTN Français diffuse des informations internationales 24 heures sur 24.",
+        "La chaîne propose également des documentaires et des émissions culturelles.",
+        "Les apprenants de français peuvent utiliser ces contenus pour progresser.",
+        "Regarder les actualités permet d'entendre la langue dans son contexte réel.",
+        "C'est une méthode efficace pour améliorer la compréhension orale."
+      ],
+      "translations": [
+        "CGTN法语频道全天候播出国际新闻。",
+        "该频道还播放纪录片和文化节目。",
+        "法语学习者可以利用这些内容取得进步。",
+        "看新闻能在真实语境中感受语言。",
+        "这是提高听力理解能力的有效方法。"
+      ]
+    },
+    {
+      "id": "a7",
+      "title": "Le thé, un pont entre les cultures chinoise et française",
+      "summary": "Deux traditions du thé se rencontrent et créent de nouveaux échanges.",
+      "category": "文化",
+      "time": "2026-11-25 13:00",
+      "source": "CGTN Français",
+      "image": "",
+      "sentences": [
+        "Le thé occupe une place importante dans la culture chinoise.",
+        "En France, le thé est aussi apprécié pour ses saveurs et ses bienfaits.",
+        "Des salons spécialisés présentent les deux traditions aux visiteurs.",
+        "Les participants goûtent differentes variétés et échangent leurs impressions.",
+        "Une simple tasse de thé peut devenir un véritable dialogue entre les peuples."
+      ],
+      "translations": [
+        "茶在中国文化中占有重要地位。",
+        "在法国，茶也因其风味和益处而受到喜爱。",
+        "专业展会向参观者展示这两种传统。",
+        "参与者品尝不同品种并交流感受。",
+        "一杯简单的茶可以成为人民之间真正的对话。"
+      ]
+    },
+    {
+      "id": "a8",
+      "title": "L'éducation numérique transforme les classes",
+      "summary": "Les outils numériques offrent de nouvelles possibilités aux élèves et aux enseignants.",
+      "category": "教育",
+      "time": "2026-11-24 10:40",
+      "source": "CGTN Français",
+      "image": "",
+      "sentences": [
+        "De plus en plus d'écoles utilisent des outils numériques en classe.",
+        "Les élèves peuvent accéder à des ressources variées et interactives.",
+        "Les enseignants adaptent leurs méthodes pour mieux accompagner chaque élève.",
+        "Cette transformation demande aussi une formation continue des professeurs.",
+        "L'objectif reste de rendre l'apprentissage plus efficace et plus inclusif."
+      ],
+      "translations": [
+        "越来越多的学校在课堂上使用数字化工具。",
+        "学生可以获取丰富且互动的学习资源。",
+        "教师调整教学方法以更好地指导每位学生。",
+        "这种转型也需要教师持续培训。",
+        "目标仍是让学习更高效、更包容。"
+      ]
+    }
+  ],
+
+  "videos": [
+    {
+      "id": "v1",
+      "title": "CGTN Français · Journal en direct",
+      "desc": "Les principales actualités internationales en français",
+      "duration": "直播",
+      "image": "",
+      "url": "https://francais-liveali.cgtn.com/hls/LSvev95OuFZtKLc6CeKEFYXj220802LSTeV6PO0Ut9r71Uq3k5goCA220802cd/playlist.m3u8"
+    },
+    {
+      "id": "v2",
+      "title": "Chine Merveille · 法语纪录片",
+      "desc": "Découvrez les paysages et la culture de la Chine",
+      "duration": "直播",
+      "image": "",
+      "url": "https://fastlive.cctvplus.com/out/v1/a0730029752d4af7b1e5cc03d4e9c361/index.m3u8"
+    },
+    {
+      "id": "v3",
+      "title": "CGTN Documentary",
+      "desc": "Des documentaires du monde entier",
+      "duration": "直播",
+      "image": "",
+      "url": "https://english-livebkali.cgtn.com/live/doccgtn.m3u8"
+    },
+    {
+      "id": "v4",
+      "title": "CGTN Español · En vivo",
+      "desc": "实际语言环境：西班牙语新闻",
+      "duration": "直播",
+      "image": "",
+      "url": "https://espanol-liveali.cgtn.com/hls/LSveOGBaBw41Ea7ukkVAUdKQ220802LSTexu6xAuFH8VZNBLE1ZNEa220802cd/playlist.m3u8"
+    },
+    {
+      "id": "v5",
+      "title": "CGTN Русский · Прямой эфир",
+      "desc": "多语种新闻，拓展语言视野",
+      "duration": "直播",
+      "image": "",
+      "url": "https://russian-liveali.cgtn.com/hls/LSvexABhNipibK5KRuUkvHZ7220802LSTeze9o8tdFXMHsb1VosgoT220802cd/playlist.m3u8"
+    },
+    {
+      "id": "v6",
+      "title": "CGTN · Direct",
+      "desc": "Regardez le monde en direct",
+      "duration": "直播",
+      "image": "",
+      "url": "https://english-livebkali.cgtn.com/live/encgtn.m3u8"
+    }
+  ],
+
+  "tvChannels": [
+    {
+      "id": "cgtn-fr",
+      "name": "CGTN Français",
+      "desc": "法语新闻频道 · 24h/24",
+      "url": "https://francais-liveali.cgtn.com/hls/LSvev95OuFZtKLc6CeKEFYXj220802LSTeV6PO0Ut9r71Uq3k5goCA220802cd/playlist.m3u8"
+    },
+    {
+      "id": "cgtn-en",
+      "name": "CGTN",
+      "desc": "英语新闻频道 · International",
+      "url": "https://english-livebkali.cgtn.com/live/encgtn.m3u8"
+    },
+    {
+      "id": "cgtn-doc",
+      "name": "Documentary",
+      "desc": "纪录片频道",
+      "url": "https://english-livebkali.cgtn.com/live/doccgtn.m3u8"
+    },
+    {
+      "id": "cgtn-es",
+      "name": "CGTN Español",
+      "desc": "西班牙语频道",
+      "url": "https://espanol-liveali.cgtn.com/hls/LSveOGBaBw41Ea7ukkVAUdKQ220802LSTexu6xAuFH8VZNBLE1ZNEa220802cd/playlist.m3u8"
+    },
+    {
+      "id": "cgtn-ru",
+      "name": "CGTN Русский",
+      "desc": "俄语频道",
+      "url": "https://russian-liveali.cgtn.com/hls/LSvexABhNipibK5KRuUkvHZ7220802LSTeze9o8tdFXMHsb1VosgoT220802cd/playlist.m3u8"
+    },
+    {
+      "id": "cgtn-ar",
+      "name": "CGTN العربية",
+      "desc": "阿拉伯语频道",
+      "url": "https://arabic-liveali.cgtn.com/hls/LSveq57bErWLinBnxosqjisZ220802LSTefTAS9zc9mpU08y3np9TH220802cd/playlist.m3u8"
+    }
+  ],
+
+  "radioChannels": [
+    {
+      "id": "radio-fr",
+      "name": "CGTN Radio Français",
+      "desc": "法语广播 · 适合听力练习",
+      "url": "https://sk.cri.cn/frenchafrica.m3u8"
+    },
+    {
+      "id": "radio-en",
+      "name": "CGTN Radio",
+      "desc": "英语新闻广播 · 24h/24",
+      "url": "http://sk.cri.cn/am846.m3u8"
+    },
+    {
+      "id": "rfi-monde",
+      "name": "RFI Monde",
+      "desc": "法国国际广播 · 全球新闻",
+      "url": "http://live02.rfi.fr/rfimonde-96k.mp3"
+    },
+    {
+      "id": "rfi-backup",
+      "name": "RFI Monde (HTTPS)",
+      "desc": "备用线路 · 64 kbps",
+      "url": "https://rfiafrique64k.ice.infomaniak.ch/rfimonde-64.mp3"
+    }
+  ]
+}

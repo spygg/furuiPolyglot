@@ -1,0 +1,82 @@
+#pragma once
+
+#include <QObject>
+#include <QSettings>
+#include <QVariant>
+
+// Thin, strongly typed wrapper around QSettings.  Every setter emits a
+// NOTIFY signal so QML bindings update immediately.
+class AppSettings : public QObject
+{
+    Q_OBJECT
+
+public:
+    explicit AppSettings(QObject *parent = nullptr);
+
+    Q_INVOKABLE QVariant value(const QString &key, const QVariant &fallback = QVariant()) const;
+    Q_INVOKABLE void setValue(const QString &key, const QVariant &value);
+    Q_INVOKABLE void remove(const QString &key);
+    Q_INVOKABLE void sync();
+
+    int themeMode() const { return m_themeMode; }
+    void setThemeMode(int mode);
+
+    qreal fontScale() const { return m_fontScale; }
+    void setFontScale(qreal scale);
+
+    int translationProvider() const { return m_translationProvider; }
+    void setTranslationProvider(int provider);
+
+    bool autoTranslateSentences() const { return m_autoTranslate; }
+    void setAutoTranslateSentences(bool on);
+
+    bool backgroundPlay() const { return m_backgroundPlay; }
+    void setBackgroundPlay(bool on);
+
+    bool showPhonetic() const { return m_showPhonetic; }
+    void setShowPhonetic(bool on);
+
+    qreal volume() const { return m_volume; }
+    void setVolume(qreal volume);
+
+    QString lastTab() const { return m_lastTab; }
+    void setLastTab(const QString &tab);
+
+    QVariantList vocabulary() const;
+    void setVocabulary(const QVariantList &words);
+    Q_INVOKABLE void saveVocabulary(const QVariantList &words);
+
+signals:
+    void themeModeChanged();
+    void fontScaleChanged();
+    void translationProviderChanged();
+    void autoTranslateSentencesChanged();
+    void backgroundPlayChanged();
+    void showPhoneticChanged();
+    void volumeChanged();
+    void lastTabChanged();
+    void vocabularyChanged();
+
+private:
+    QSettings m_settings;
+    int m_themeMode = 0;
+    qreal m_fontScale = 1.0;
+    int m_translationProvider = 0;
+    bool m_autoTranslate = false;
+    bool m_backgroundPlay = true;
+    bool m_showPhonetic = true;
+    qreal m_volume = 0.8;
+    QString m_lastTab = QStringLiteral("home");
+    QVariantList m_vocabulary;
+
+public:
+    Q_PROPERTY(int themeMode READ themeMode WRITE setThemeMode NOTIFY themeModeChanged)
+    Q_PROPERTY(qreal fontScale READ fontScale WRITE setFontScale NOTIFY fontScaleChanged)
+    Q_PROPERTY(int translationProvider READ translationProvider WRITE setTranslationProvider NOTIFY translationProviderChanged)
+    Q_PROPERTY(bool autoTranslateSentences READ autoTranslateSentences WRITE setAutoTranslateSentences NOTIFY autoTranslateSentencesChanged)
+    Q_PROPERTY(bool backgroundPlay READ backgroundPlay WRITE setBackgroundPlay NOTIFY backgroundPlayChanged)
+    Q_PROPERTY(bool showPhonetic READ showPhonetic WRITE setShowPhonetic NOTIFY showPhoneticChanged)
+    Q_PROPERTY(qreal volume READ volume WRITE setVolume NOTIFY volumeChanged)
+    Q_PROPERTY(QString lastTab READ lastTab WRITE setLastTab NOTIFY lastTabChanged)
+    Q_PROPERTY(QVariantList vocabulary READ vocabulary WRITE setVocabulary NOTIFY vocabularyChanged)
+};
