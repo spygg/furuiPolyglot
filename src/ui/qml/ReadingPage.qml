@@ -28,16 +28,20 @@ Item {
         return null
     }
 
-    Flickable {
+    // ListView 虚拟化：文章卡（封面渐变 + 进度条 + 多个文本）较重，
+    // 视口外的卡片不再一次性全部创建。
+    ListView {
+        id: list
         anchors.fill: parent
-        contentHeight: body.implicitHeight + Theme.spaceLg
         clip: true
         boundsBehavior: Flickable.StopAtBounds
+        spacing: 0
+        model: Content.readings
+        cacheBuffer: Theme.px(600)
 
-        Column {
+        header: Column {
             id: body
-            anchors.left: parent.left
-            anchors.right: parent.right
+            width: list.width
             spacing: Theme.spaceMd
 
             // 标题区
@@ -181,18 +185,22 @@ Item {
                     }
                 }
             }
+        }
 
-            // 文章卡片
-            Repeater {
-                model: Content.readings
-                delegate: Rectangle {
+        // 文章卡片
+        delegate: Item {
+                width: ListView.view ? ListView.view.width : 0
+                // 筛选掉的关卡高度归零；间距并入自身高度，避免 ListView 的
+                // spacing 给不可见 delegate 也留出空隙。
+                height: card.visible ? card.height + Theme.spaceMd : 0
+
+                Rectangle {
                     id: card
                     visible: page.levelFilter === "全部" || model.level === page.levelFilter
-                    anchors.left: parent.left
-                    anchors.right: parent.right
-                    anchors.leftMargin: Theme.spaceMd
-                    anchors.rightMargin: Theme.spaceMd
-                    height: visible ? Theme.px(124) : 0
+                    anchors.top: parent.top
+                    x: Theme.spaceMd
+                    width: parent.width - Theme.spaceMd * 2
+                    height: Theme.px(124)
                     radius: Theme.radiusLg
                     color: hover.containsMouse ? Theme.hover : Theme.card
                     border.width: 1
@@ -324,7 +332,6 @@ Item {
                 }
             }
 
-            Item { width: 1; height: Theme.spaceSm }
+            footer: Item { width: list.width; height: Theme.spaceSm }
         }
     }
-}

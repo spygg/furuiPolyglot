@@ -287,20 +287,26 @@ Item {
     }
 
     // ------------------------------------------------------------------ 列表
-    Flickable {
+    // ListView 虚拟化：生词本可能有几百条，Repeater 会把所有卡片一次性
+    // 全部创建（连同里面的 6 颗盒子圆点），滚动和内存都随词数线性变差。
+    ListView {
+        id: wordList
         anchors.top: header.bottom
         anchors.topMargin: Theme.spaceMd
         anchors.left: parent.left
         anchors.right: parent.right
         anchors.bottom: parent.bottom
         visible: page.mode === "list"
-        contentHeight: listColumn.implicitHeight + Theme.spaceLg
         clip: true
+        boundsBehavior: Flickable.StopAtBounds
+        spacing: Theme.spaceSm
+        cacheBuffer: Theme.px(600)
+        reuseItems: true
+        model: page.words
 
-        Column {
-            id: listColumn
-            anchors.left: parent.left
-            anchors.right: parent.right
+        header: Column {
+            id: listHeader
+            width: wordList.width
             spacing: Theme.spaceSm
 
             // 搜索
@@ -345,21 +351,22 @@ Item {
                 color: Theme.faintText
                 font.pixelSize: Theme.fontXs
             }
+        }
 
-            Repeater {
-                model: page.words
-                delegate: Rectangle {
-                    id: wordCard
-                    property var entry: modelData
-                    anchors.left: parent.left
-                    anchors.right: parent.right
-                    anchors.leftMargin: Theme.spaceMd
-                    anchors.rightMargin: Theme.spaceMd
-                    height: Theme.px(84)
-                    radius: Theme.radiusMd
-                    color: wordMa.containsMouse ? Theme.hover : Theme.card
-                    border.width: 1
-                    border.color: Theme.line
+        delegate: Item {
+            width: wordList ? wordList.width : 0
+            height: wordCard.height
+
+            Rectangle {
+                id: wordCard
+                property var entry: modelData
+                x: Theme.spaceMd
+                width: parent.width - 2 * Theme.spaceMd
+                height: Theme.px(84)
+                radius: Theme.radiusMd
+                color: wordMa.containsMouse ? Theme.hover : Theme.card
+                border.width: 1
+                border.color: Theme.line
 
                     RowLayout {
                         anchors.fill: parent
@@ -461,14 +468,12 @@ Item {
                 }
             }
 
-            // 空状态
-            Column {
-                anchors.left: parent.left
-                anchors.right: parent.right
-                anchors.topMargin: Theme.px(40)
-                visible: page.total === 0
-                spacing: Theme.spaceSm
-                topPadding: Theme.px(48)
+        // 空状态
+        footer: Column {
+            width: wordList.width
+            visible: page.total === 0
+            spacing: Theme.spaceSm
+            topPadding: Theme.px(88)
 
                 Icon {
                     anchors.horizontalCenter: parent.horizontalCenter
@@ -510,7 +515,6 @@ Item {
                 }
             }
         }
-    }
 
     // ------------------------------------------------------------------ 复习
     Item {
