@@ -92,9 +92,6 @@ jobs:
   build:
     name: ${{ matrix.name }}
     runs-on: ${{ matrix.os }}
-    # TEMP(ci-probe): the probe branch only builds Linux so packaging fixes can
-    # be iterated in minutes instead of running all four platforms each time.
-    if: github.ref_name != 'ci-probe' || matrix.key == 'linux-x86_64'
     strategy:
       fail-fast: false
       matrix:
@@ -379,8 +376,6 @@ jobs:
   build-android:
     name: Android arm64-v8a
     runs-on: ubuntu-22.04
-    # TEMP(ci-probe): Android is unaffected by the Linux packaging fix.
-    if: github.ref_name != 'ci-probe'
     timeout-minutes: 120
     env:
       # 必须与本地构建一致（本地 = Qt 6.11.1 + NDK 27.2）。Qt 6.11 的 gradle 模板
