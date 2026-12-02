@@ -95,11 +95,11 @@ Item {
                             Layout.preferredHeight: Theme.px(34)
                             radius: Theme.px(17)
                             color: Theme.accent
-                            Glyph {
+                            Icon {
                                 anchors.centerIn: parent
                                 name: "play"
                                 color: "white"
-                                font.pixelSize: Theme.px(14)
+                                size: Theme.px(14)
                             }
                             MouseArea { anchors.fill: parent; onClicked: page.playRequested(model) }
                         }

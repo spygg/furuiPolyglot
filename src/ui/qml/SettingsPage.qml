@@ -54,10 +54,10 @@ Item {
             anchors.fill: parent
             anchors.leftMargin: Theme.spaceSm
             anchors.rightMargin: Theme.spaceMd
-            Glyph {
+            Icon {
                 name: "back"
                 color: Theme.text
-                font.pixelSize: Theme.px(26)
+                size: Theme.px(26)
                 MouseArea { anchors.fill: parent; onClicked: page.backRequested() }
             }
             Text {
@@ -190,6 +190,7 @@ Item {
                 RowLayout {
                     anchors.fill: parent
                     anchors.margins: Theme.spaceMd
+                    spacing: Theme.px(6)
                     Text {
                         Layout.fillWidth: true
                         text: "在线翻译源"
@@ -197,21 +198,137 @@ Item {
                         font.pixelSize: Theme.fontMd
                     }
                     Repeater {
-                        model: ["Google", "MyMemory", "Libre"]
+                        // 有道（智云 v3）响应最快且国内直连；MyMemory 免密钥兜底。
+                        model: [{ "label": "有道", "v": 3 },
+                                { "label": "MyMemory", "v": 1 },
+                                { "label": "Google", "v": 0 },
+                                { "label": "Libre", "v": 2 }]
                         delegate: Rectangle {
-                            Layout.preferredWidth: Theme.px(70)
+                            Layout.preferredWidth: Theme.px(66)
                             Layout.preferredHeight: Theme.px(30)
                             radius: Theme.radiusSm
-                            color: Settings.translationProvider === index ? Theme.accent : Theme.cardAlt
+                            color: Settings.translationProvider === modelData.v ? Theme.accent : Theme.cardAlt
                             Text {
                                 anchors.centerIn: parent
-                                text: modelData
-                                color: Settings.translationProvider === index ? "white" : Theme.subText
+                                text: modelData.label
+                                color: Settings.translationProvider === modelData.v ? "white" : Theme.subText
                                 font.pixelSize: Theme.fontXs
                             }
                             MouseArea {
                                 anchors.fill: parent
-                                onClicked: Settings.translationProvider = index
+                                onClicked: Settings.translationProvider = modelData.v
+                            }
+                        }
+                    }
+                }
+            }
+
+            // 有道智云密钥（可选）。填了就走官方 v3 接口，整句翻译质量与速度都最好。
+            Rectangle {
+                width: parent.width
+                height: youdaoColumn.implicitHeight + Theme.spaceMd * 2
+                radius: Theme.radiusMd
+                color: Theme.card
+                border.width: 1
+                border.color: Theme.line
+
+                Column {
+                    id: youdaoColumn
+                    anchors.left: parent.left
+                    anchors.right: parent.right
+                    anchors.verticalCenter: parent.verticalCenter
+                    anchors.margins: Theme.spaceMd
+                    anchors.leftMargin: Theme.spaceMd
+                    anchors.rightMargin: Theme.spaceMd
+                    spacing: Theme.px(8)
+
+                    RowLayout {
+                        width: parent.width
+                        Text {
+                            Layout.fillWidth: true
+                            text: "有道智云密钥"
+                            color: Theme.text
+                            font.pixelSize: Theme.fontMd
+                        }
+                        Rectangle {
+                            Layout.preferredWidth: Theme.px(84)
+                            Layout.preferredHeight: Theme.px(22)
+                            radius: Theme.px(11)
+                            readonly property bool ready: Settings.youdaoAppKey.length > 0
+                                                         && Settings.youdaoAppSecret.length > 0
+                            color: ready ? Theme.accentSoft : Theme.cardAlt
+                            Text {
+                                anchors.centerIn: parent
+                                text: parent.ready ? "已配置" : "未配置"
+                                color: parent.ready ? Theme.accent : Theme.faintText
+                                font.pixelSize: Theme.fontXs
+                            }
+                        }
+                    }
+
+                    Text {
+                        width: parent.width
+                        text: "在 openapi.youdao.com 申请「文本翻译」应用，粘贴 appKey / appSecret。留空则自动降级为有道词典 + MyMemory。"
+                        color: Theme.faintText
+                        font.pixelSize: Theme.fontXs
+                        wrapMode: Text.WordWrap
+                    }
+
+                    Rectangle {
+                        width: parent.width
+                        height: Theme.px(38)
+                        radius: Theme.radiusSm
+                        color: Theme.cardAlt
+                        border.width: 1
+                        border.color: keyInput.activeFocus ? Theme.accent : Theme.line
+                        TextInput {
+                            id: keyInput
+                            anchors.fill: parent
+                            anchors.leftMargin: Theme.spaceSm
+                            anchors.rightMargin: Theme.spaceSm
+                            verticalAlignment: TextInput.AlignVCenter
+                            color: Theme.text
+                            font.pixelSize: Theme.fontSm
+                            selectByMouse: true
+                            clip: true
+                            text: Settings.youdaoAppKey
+                            onEditingFinished: Settings.youdaoAppKey = text.trim()
+                            Text {
+                                anchors.verticalCenter: parent.verticalCenter
+                                visible: keyInput.text.length === 0
+                                text: "appKey"
+                                color: Theme.faintText
+                                font.pixelSize: Theme.fontSm
+                            }
+                        }
+                    }
+
+                    Rectangle {
+                        width: parent.width
+                        height: Theme.px(38)
+                        radius: Theme.radiusSm
+                        color: Theme.cardAlt
+                        border.width: 1
+                        border.color: secretInput.activeFocus ? Theme.accent : Theme.line
+                        TextInput {
+                            id: secretInput
+                            anchors.fill: parent
+                            anchors.leftMargin: Theme.spaceSm
+                            anchors.rightMargin: Theme.spaceSm
+                            verticalAlignment: TextInput.AlignVCenter
+                            color: Theme.text
+                            font.pixelSize: Theme.fontSm
+                            selectByMouse: true
+                            clip: true
+                            echoMode: TextInput.Password
+                            text: Settings.youdaoAppSecret
+                            onEditingFinished: Settings.youdaoAppSecret = text.trim()
+                            Text {
+                                anchors.verticalCenter: parent.verticalCenter
+                                visible: secretInput.text.length === 0
+                                text: "appSecret"
+                                color: Theme.faintText
+                                font.pixelSize: Theme.fontSm
                             }
                         }
                     }
@@ -229,6 +346,83 @@ Item {
                 label: "单词弹窗显示音标"
                 checked: Settings.showPhonetic
                 onToggled: Settings.showPhonetic = checked
+            }
+
+            // 发音人：系统 TTS，离线、毫秒级响应。没有法语发音人时给出提示。
+            Rectangle {
+                width: parent.width
+                height: voiceColumn.implicitHeight + Theme.spaceMd * 2
+                radius: Theme.radiusMd
+                color: Theme.card
+                border.width: 1
+                border.color: Theme.line
+
+                Column {
+                    id: voiceColumn
+                    anchors.left: parent.left
+                    anchors.right: parent.right
+                    anchors.verticalCenter: parent.verticalCenter
+                    anchors.leftMargin: Theme.spaceMd
+                    anchors.rightMargin: Theme.spaceMd
+                    spacing: Theme.px(8)
+
+                    RowLayout {
+                        width: parent.width
+                        Text {
+                            Layout.fillWidth: true
+                            text: "发音人"
+                            color: Theme.text
+                            font.pixelSize: Theme.fontMd
+                        }
+                        Text {
+                            text: Speech.hasFrenchVoice ? "系统语音 · 离线" : "无法语语音包"
+                            color: Speech.hasFrenchVoice ? Theme.faintText : Theme.live
+                            font.pixelSize: Theme.fontXs
+                        }
+                    }
+
+                    Row {
+                        width: parent.width
+                        spacing: Theme.px(6)
+                        visible: Speech.voices.length > 0
+
+                        Repeater {
+                            model: Speech.voices
+                            delegate: Rectangle {
+                                width: Math.min(Theme.px(190), voiceLabel.implicitWidth + Theme.px(20))
+                                height: Theme.px(28)
+                                radius: Theme.radiusSm
+                                clip: true
+                                color: Speech.voice === modelData ? Theme.accent : Theme.cardAlt
+                                Text {
+                                    id: voiceLabel
+                                    anchors.centerIn: parent
+                                    width: parent.width - Theme.px(12)
+                                    text: modelData
+                                    color: Speech.voice === modelData ? "white" : Theme.subText
+                                    font.pixelSize: Theme.fontXs
+                                    elide: Text.ElideMiddle
+                                    horizontalAlignment: Text.AlignHCenter
+                                }
+                                MouseArea {
+                                    anchors.fill: parent
+                                    onClicked: Speech.voice = modelData
+                                }
+                            }
+                        }
+                    }
+
+                    Text {
+                        width: parent.width
+                        visible: !Speech.hasFrenchVoice
+                        text: Qt.platform.os === "windows"
+                              ? "未检测到法语语音：设置 → 时间和语言 → 语音 → 添加语音 → Français。"
+                              : "未检测到法语语音：请在系统「文字转语音」设置里安装法语语音数据。"
+                        color: Theme.live
+                        font.pixelSize: Theme.fontXs
+                        wrapMode: Text.WordWrap
+                    }
+                }
             }
 
             // Playback ---------------------------------------------------

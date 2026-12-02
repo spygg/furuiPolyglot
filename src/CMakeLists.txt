@@ -2,6 +2,17 @@ find_package(Qt6 6.5 REQUIRED COMPONENTS
     Core Gui Network Qml Quick QuickControls2 Multimedia Svg Widgets Concurrent
 )
 
+# 语音合成（单词/句子朗读）走系统 TTS：Windows SAPI、Android 系统 TTS。
+# 桌面 CI 的镜像套件可能没装 qtspeech，缺了就自动关闭该功能，不阻断构建。
+find_package(Qt6 6.5 QUIET COMPONENTS TextToSpeech)
+if(TARGET Qt6::TextToSpeech)
+    set(FURUI_HAVE_TTS ON)
+    message(STATUS "TextToSpeech: enabled")
+else()
+    set(FURUI_HAVE_TTS OFF)
+    message(WARNING "TextToSpeech 不可用，朗读按钮将静音（安装 Qt qtspeech 组件后可启用）")
+endif()
+
 set(FURUI_SOURCES
     main.cpp
     core/theme.cpp
@@ -14,6 +25,8 @@ set(FURUI_SOURCES
     core/traycontroller.cpp
     core/logger.cpp
     core/updatechecker.cpp
+    core/platformbridge.cpp
+    core/speech.cpp
 )
 
 set(FURUI_HEADERS
@@ -28,6 +41,8 @@ set(FURUI_HEADERS
     core/logger.h
     core/updatechecker.h
     core/version.h
+    core/platformbridge.h
+    core/speech.h
 )
 
 qt_add_executable(FuruiFrench WIN32
@@ -38,6 +53,10 @@ qt_add_executable(FuruiFrench WIN32
 )
 
 target_include_directories(FuruiFrench PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/core)
+
+if(FURUI_HAVE_TTS)
+    target_compile_definitions(FuruiFrench PRIVATE FURUI_HAVE_TTS=1)
+endif()
 
 target_link_libraries(FuruiFrench PRIVATE
     Qt6::Core
@@ -52,6 +71,10 @@ target_link_libraries(FuruiFrench PRIVATE
     Qt6::Concurrent
 )
 
+if(FURUI_HAVE_TTS)
+    target_link_libraries(FuruiFrench PRIVATE Qt6::TextToSpeech)
+endif()
+
 option(FURUI_CONSOLE "Keep a console window on Windows (useful for diagnostics)" OFF)
 set_target_properties(FuruiFrench PROPERTIES
     WIN32_EXECUTABLE ${FURUI_CONSOLE}
@@ -60,11 +83,22 @@ set_target_properties(FuruiFrench PROPERTIES
 
 # ---------------------------------------------------------------- Android ----
 if(ANDROID)
+    # 版本号全部来自根 project() 的 VERSION（其值由 src/core/version.h 解析而来）：
+    # 发版只改 version.h 一处，APK 的 versionName / versionCode 自动跟随，避免
+    # 「tag 改了、versionCode 没改」导致用户下载后无法覆盖安装。
+    string(REPLACE "." ";" _furui_ver "${PROJECT_VERSION}")
+    list(GET _furui_ver 0 _furui_ver_major)
+    list(GET _furui_ver 1 _furui_ver_minor)
+    list(GET _furui_ver 2 _furui_ver_patch)
+    math(EXPR FURUI_ANDROID_VERSION_CODE
+         "${_furui_ver_major} * 10000 + ${_furui_ver_minor} * 100 + ${_furui_ver_patch}")
+    message(STATUS "Android version: ${PROJECT_VERSION} (code ${FURUI_ANDROID_VERSION_CODE})")
+
     set_target_properties(FuruiFrench PROPERTIES
         QT_ANDROID_PACKAGE_SOURCE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/platform/android-qt6"
         QT_ANDROID_PACKAGE_NAME "cn.furui.french"
-        QT_ANDROID_VERSION_NAME "1.0.0"
-        QT_ANDROID_VERSION_CODE 1
+        QT_ANDROID_VERSION_NAME "${PROJECT_VERSION}"
+        QT_ANDROID_VERSION_CODE ${FURUI_ANDROID_VERSION_CODE}
         QT_ANDROID_MIN_SDK_VERSION 24
         QT_ANDROID_TARGET_SDK_VERSION 34
         QT_ANDROID_APP_NAME "福瑞法语"

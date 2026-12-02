@@ -26,6 +26,15 @@ AppSettings::AppSettings(QObject *parent)
     const QJsonDocument doc = QJsonDocument::fromJson(vocabJson);
     if (doc.isArray())
         m_vocabulary = doc.array().toVariantList();
+
+    m_youdaoKey = m_settings.value(QStringLiteral("translate/youdaoKey")).toString();
+    m_youdaoSecret = m_settings.value(QStringLiteral("translate/youdaoSecret")).toString();
+
+    const QByteArray progressJson = m_settings.value(QStringLiteral("read/progress")).toByteArray();
+    const QJsonDocument progressDoc = QJsonDocument::fromJson(progressJson);
+    if (progressDoc.isObject())
+        m_readingProgress = progressDoc.object().toVariantMap();
+    m_lastReadingId = m_settings.value(QStringLiteral("read/lastId")).toString();
 }
 
 QVariant AppSettings::value(const QString &key, const QVariant &fallback) const
@@ -159,4 +168,50 @@ void AppSettings::saveVocabulary(const QVariantList &words)
     m_settings.setValue(QStringLiteral("learn/vocabulary"),
                         QJsonDocument(QJsonArray::fromVariantList(words)).toJson(QJsonDocument::Compact));
     emit vocabularyChanged();
+}
+
+void AppSettings::setYoudaoAppKey(const QString &key)
+{
+    if (m_youdaoKey == key)
+        return;
+    m_youdaoKey = key.trimmed();
+    m_settings.setValue(QStringLiteral("translate/youdaoKey"), m_youdaoKey);
+    emit youdaoCredentialsChanged();
+}
+
+void AppSettings::setYoudaoAppSecret(const QString &secret)
+{
+    if (m_youdaoSecret == secret)
+        return;
+    m_youdaoSecret = secret.trimmed();
+    m_settings.setValue(QStringLiteral("translate/youdaoSecret"), m_youdaoSecret);
+    emit youdaoCredentialsChanged();
+}
+
+int AppSettings::readingProgress(const QString &id) const
+{
+    return qBound(0, m_readingProgress.value(id, 0).toInt(), 100);
+}
+
+void AppSettings::setReadingProgress(const QString &id, int percent)
+{
+    if (id.isEmpty())
+        return;
+    const int value = qBound(0, percent, 100);
+    if (m_readingProgress.value(id, -1).toInt() == value)
+        return;
+    m_readingProgress.insert(id, value);
+    m_settings.setValue(QStringLiteral("read/progress"),
+                        QJsonDocument(QJsonObject::fromVariantMap(m_readingProgress))
+                            .toJson(QJsonDocument::Compact));
+    emit readingProgressChanged();
+}
+
+void AppSettings::setLastReadingId(const QString &id)
+{
+    if (m_lastReadingId == id)
+        return;
+    m_lastReadingId = id;
+    m_settings.setValue(QStringLiteral("read/lastId"), id);
+    emit lastReadingIdChanged();
 }

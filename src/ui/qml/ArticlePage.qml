@@ -6,6 +6,7 @@ Item {
     id: articlePage
 
     property var articleData: ({})
+    property int wordSeq: 5000
     signal backRequested()
 
     ListModel {
@@ -46,8 +47,15 @@ Item {
         return text.slice(start, end).replace(/^['\u2019-]+|['\u2019-]+$/g, "")
     }
 
-    function reset() {
-        sentenceModel.clear()
+    // 点词查义：弹窗挂在文章页里，坐标是页面内坐标。
+    function showWord(word, x, y) {
+        if (!word || word.length === 0)
+            return
+        articlePage.wordSeq = articlePage.wordSeq + 1
+        wordPopup.show(word, x, y, articlePage.wordSeq)
+    }
+
+    function reset() {        sentenceModel.clear()
         const lines = articleData.sentences || articleData.paragraphs || []
         const bundled = articleData.translations || []
         for (let i = 0; i < lines.length; ++i) {
@@ -109,10 +117,10 @@ Item {
             anchors.rightMargin: Theme.spaceMd
             spacing: Theme.spaceSm
 
-            Glyph {
+            Icon {
                 name: "back"
                 color: Theme.text
-                font.pixelSize: Theme.px(26)
+                size: Theme.px(26)
                 MouseArea { anchors.fill: parent; onClicked: articlePage.backRequested() }
             }
 
@@ -296,5 +304,11 @@ Item {
                 }
             }
         }
+    }
+
+    WordPopup {
+        id: wordPopup
+        parent: articlePage
+        width: Theme.px(320)
     }
 }

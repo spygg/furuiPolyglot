@@ -1,8 +1,9 @@
 <RCC>
     <qresource prefix="/qml">
         <file alias="Main.qml">qml/Main.qml</file>
-        <file alias="Glyph.qml">qml/Glyph.qml</file>
+        <file alias="Icon.qml">qml/Icon.qml</file>
         <file alias="NavButton.qml">qml/NavButton.qml</file>
+        <file alias="WindowButton.qml">qml/WindowButton.qml</file>
         <file alias="RoundedImage.qml">qml/RoundedImage.qml</file>
         <file alias="Toast.qml">qml/Toast.qml</file>
         <file alias="PlayerBar.qml">qml/PlayerBar.qml</file>
@@ -21,5 +22,9 @@
         <file alias="VideoPage.qml">qml/VideoPage.qml</file>
         <file alias="LearnPage.qml">qml/LearnPage.qml</file>
         <file alias="SettingsPage.qml">qml/SettingsPage.qml</file>
+        <file alias="SearchPage.qml">qml/SearchPage.qml</file>
+        <file alias="ReadingPage.qml">qml/ReadingPage.qml</file>
+        <file alias="ReaderPage.qml">qml/ReaderPage.qml</file>
+        <file alias="VocabPage.qml">qml/VocabPage.qml</file>
     </qresource>
 </RCC>

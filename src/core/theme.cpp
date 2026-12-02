@@ -44,6 +44,25 @@ qreal Theme::font(qreal value) const
     return value * m_uiScale;
 }
 
+QColor Theme::levelColor(const QString &level) const
+{
+    // CEFR 等级色：A 段偏冷绿/青，B 段偏蓝/紫，深浅主题各取一档保证对比度。
+    const QString key = level.trimmed().toUpper();
+    if (key.startsWith(QLatin1Char('A'))) {
+        return key == QStringLiteral("A2")
+                ? QColor(m_dark ? "#3FBFA8" : "#0E9384")
+                : QColor(m_dark ? "#5FCF87" : "#1E8E5A");
+    }
+    if (key.startsWith(QLatin1Char('B'))) {
+        return key == QStringLiteral("B2")
+                ? QColor(m_dark ? "#A78BFA" : "#6D4AC7")
+                : QColor(m_dark ? "#6C9BFF" : "#1B4FD8");
+    }
+    if (key.startsWith(QLatin1Char('C')))
+        return QColor(m_dark ? "#F0A5A5" : "#B3261E");
+    return m_accent;
+}
+
 void Theme::rebuildPalette()
 {
     if (m_mode == System) {
@@ -67,6 +86,7 @@ void Theme::rebuildPalette()
         m_line = QColor("#333840");
         m_overlay = QColor("#B3000000");
         m_shadow = QColor("#66000000");
+        m_hover = QColor("#2E333A");
     } else {
         m_bg = QColor("#F5F6FA");       // CGTN cl_fff5f6fa
         m_surface = QColor("#FFFFFF");
@@ -78,6 +98,7 @@ void Theme::rebuildPalette()
         m_line = QColor("#E4E7EB");
         m_overlay = QColor("#99000000");
         m_shadow = QColor("#1A000000");
+        m_hover = QColor("#F3F5F9");
     }
 
     // CGTN brand blue #004CD3, gold #BEAD62 as the primary brand highlight.

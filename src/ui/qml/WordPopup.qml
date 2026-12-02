@@ -43,9 +43,30 @@ Rectangle {
                 font.bold: true
                 wrapMode: Text.WrapAnywhere
             }
-            Glyph {
+            Rectangle {
+                width: Theme.px(28)
+                height: Theme.px(28)
+                radius: Theme.px(14)
+                color: speakMa.containsMouse ? Theme.accentSoft : "transparent"
+                Icon {
+                    anchors.centerIn: parent
+                    name: "speaker"
+                    color: speakMa.containsMouse ? Theme.accent : Theme.subText
+                    implicitWidth: Theme.px(15)
+                    implicitHeight: implicitWidth
+                }
+                MouseArea {
+                    id: speakMa
+                    anchors.fill: parent
+                    hoverEnabled: true
+                    onClicked: Speech.speak(popup.word)
+                }
+            }
+            Icon {
                 name: "close"
                 color: Theme.subText
+                implicitWidth: Theme.px(14)
+                implicitHeight: implicitWidth
                 MouseArea { anchors.fill: parent; onClicked: popup.close() }
             }
         }
@@ -60,7 +81,10 @@ Rectangle {
             }
             Text {
                 Layout.fillWidth: true
-                text: popup.source === "local" ? "本地词典" : (popup.source === "online" ? "在线翻译" : "")
+                text: popup.source === "local" ? "本地词典"
+                      : popup.source === "youdao" ? "有道词典"
+                      : popup.source === "mymemory" ? "MyMemory"
+                      : popup.source === "online" ? "在线翻译" : ""
                 color: Theme.faintText
                 font.pixelSize: Theme.fontXs
                 horizontalAlignment: Text.AlignRight

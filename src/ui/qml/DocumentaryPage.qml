@@ -82,7 +82,7 @@ Item {
                             }
                         }
 
-                        Glyph {
+                        Icon {
                             name: "play"
                             color: Theme.accent
                             MouseArea { anchors.fill: parent; onClicked: page.playRequested(model) }

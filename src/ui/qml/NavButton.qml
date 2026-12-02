@@ -14,22 +14,26 @@ Item {
     Rectangle {
         id: activePill
         anchors.centerIn: parent
-        width: Math.min(parent.width - Theme.px(6), Theme.px(56))
+        width: Math.min(parent.width - Theme.px(10), Theme.px(62))
         height: parent.height - Theme.px(8)
         radius: Theme.radiusMd
         color: root.active ? Theme.goldSoft : "transparent"
-        visible: root.active
+        Behavior on color { ColorAnimation { duration: 140 } }
     }
 
     Column {
         anchors.centerIn: parent
-        spacing: Theme.px(2)
+        spacing: Theme.px(3)
 
-        Glyph {
+        Icon {
             anchors.horizontalCenter: parent.horizontalCenter
             name: root.glyph
             color: root.active ? Theme.gold : Theme.subText
-            font.pixelSize: Theme.px(root.active ? 21 : 19)
+            implicitWidth: Theme.px(root.active ? 23 : 21)
+            implicitHeight: implicitWidth
+            weight: root.active ? 2.0 : 1.8
+
+            Behavior on implicitWidth { NumberAnimation { duration: 120 } }
         }
         Text {
             anchors.horizontalCenter: parent.horizontalCenter
@@ -42,6 +46,7 @@ Item {
 
     MouseArea {
         anchors.fill: parent
+        hoverEnabled: true
         onClicked: root.clicked()
     }
 }

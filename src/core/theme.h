@@ -26,6 +26,8 @@ public:
     // Scale helper: every QML dimension goes through Theme.px().
     Q_INVOKABLE int px(qreal value) const;
     Q_INVOKABLE qreal font(qreal value) const;
+    // CEFR level badge colour (A1/A2/B1/B2 …), theme aware.
+    Q_INVOKABLE QColor levelColor(const QString &level) const;
 
 signals:
     void paletteChanged();
@@ -57,10 +59,12 @@ public: // token properties
     Q_PROPERTY(QColor live READ live NOTIFY paletteChanged)
     Q_PROPERTY(QColor shadow READ shadow NOTIFY paletteChanged)
     Q_PROPERTY(QColor overlay READ overlay NOTIFY paletteChanged)
+    Q_PROPERTY(QColor hover READ hover NOTIFY paletteChanged)
 
     Q_PROPERTY(int radiusSm READ radiusSm NOTIFY scaleChanged)
     Q_PROPERTY(int radiusMd READ radiusMd NOTIFY scaleChanged)
     Q_PROPERTY(int radiusLg READ radiusLg NOTIFY scaleChanged)
+    Q_PROPERTY(int radiusXl READ radiusXl NOTIFY scaleChanged)
     Q_PROPERTY(int spaceXs READ spaceXs NOTIFY scaleChanged)
     Q_PROPERTY(int spaceSm READ spaceSm NOTIFY scaleChanged)
     Q_PROPERTY(int spaceMd READ spaceMd NOTIFY scaleChanged)
@@ -90,10 +94,12 @@ public: // token properties
     QColor live() const { return m_live; }
     QColor shadow() const { return m_shadow; }
     QColor overlay() const { return m_overlay; }
+    QColor hover() const { return m_hover; }
 
     int radiusSm() const { return px(6); }
     int radiusMd() const { return px(10); }
     int radiusLg() const { return px(16); }
+    int radiusXl() const { return px(22); }
     int spaceXs() const { return px(4); }
     int spaceSm() const { return px(8); }
     int spaceMd() const { return px(16); }
@@ -109,5 +115,5 @@ public: // token properties
 private:
     QColor m_bg, m_surface, m_card, m_cardAlt, m_text, m_subText, m_faintText;
     QColor m_line, m_accent, m_accentSoft, m_accentText, m_gold, m_goldSoft, m_link;
-    QColor m_live, m_shadow, m_overlay;
+    QColor m_live, m_shadow, m_overlay, m_hover;
 };

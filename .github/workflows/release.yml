@@ -226,7 +226,18 @@ jobs:
           $ErrorActionPreference = 'Stop'
           if ($env:MINGW_BIN) { $env:PATH = "$env:MINGW_BIN;$env:PATH" }
           New-Item -ItemType Directory -Force -Path dist | Out-Null
-          Copy-Item build\FuruiFrench.exe dist\
+          # The executable lands in build\src\ for this project; keep the
+          # build\ fallback so a future layout change does not break deploy.
+          $exe = 'build\FuruiFrench.exe'
+          if (-not (Test-Path $exe)) { $exe = 'build\src\FuruiFrench.exe' }
+          if (-not (Test-Path $exe)) {
+            Write-Host '::group::FuruiFrench binaries found under build'
+            Get-ChildItem build -Recurse -Filter 'FuruiFrench*.exe' -ErrorAction SilentlyContinue |
+              Select-Object -First 10 -ExpandProperty FullName
+            Write-Host '::endgroup::'
+            throw "FuruiFrench.exe not found under build"
+          }
+          Copy-Item $exe dist\FuruiFrench.exe
           # 不加 --qmldir 时 QtQuick / Controls 模块不会被复制，程序启动即白屏
           windeployqt --no-translations --qmldir src\ui\qml dist\FuruiFrench.exe
           Compress-Archive -Path dist\* -DestinationPath ${{ matrix.artifact }} -Force
@@ -271,7 +282,15 @@ jobs:
 
           export QMAKE="$QT_ROOT_DIR/bin/qmake"
           export QML_SOURCES_PATHS="$PWD/src/ui/qml"
-          ./linuxdeploy-x86_64.dir/AppRun --appdir AppDir --executable build/FuruiFrench \
+          # Qt puts the binary in build/src/; keep build/ as a fallback.
+          EXE="$PWD/build/FuruiFrench"
+          [ -x "$EXE" ] || EXE="$PWD/build/src/FuruiFrench"
+          if [ ! -x "$EXE" ]; then
+            echo "::error::FuruiFrench binary not found; candidates:"
+            find build -maxdepth 3 -name 'FuruiFrench*' -print 2>/dev/null || true
+            exit 1
+          fi
+          ./linuxdeploy-x86_64.dir/AppRun --appdir AppDir --executable "$EXE" \
             --desktop-file AppDir/usr/share/applications/FuruiFrench.desktop \
             --icon-file src/platform/icons/app-256.png \
             --plugin qt --output appimage
@@ -284,11 +303,18 @@ jobs:
         shell: bash
         run: |
           set -o pipefail
-          test -d build/FuruiFrench.app
-          # QML 在 qrc 里，macdeployqt 必须靠 -qmldir 才知道要复制哪些 QtQuick 模块
-          macdeployqt build/FuruiFrench.app -qmldir="$PWD/src/ui/qml" -verbose=1
-          test -d build/FuruiFrench.app/Contents/Frameworks
-          ditto -c -k --sequesterRsrc --keepParent build/FuruiFrench.app ${{ matrix.artifact }}
+          # Qt puts the bundle in build/src/; keep build/ as a fallback.
+          APP="$PWD/build/FuruiFrench.app"
+          [ -d "$APP" ] || APP="$PWD/build/src/FuruiFrench.app"
+          if [ ! -d "$APP" ]; then
+            echo "::error::FuruiFrench.app not found; candidates:"
+            find build -maxdepth 3 -name 'FuruiFrench*' -print 2>/dev/null || true
+            exit 1
+          fi
+          # QML in the qrc: macdeployqt needs -qmldir to copy QtQuick modules
+          macdeployqt "$APP" -qmldir="$PWD/src/ui/qml" -verbose=1
+          test -d "$APP/Contents/Frameworks"
+          ditto -c -k --sequesterRsrc --keepParent "$APP" ${{ matrix.artifact }}
           test -f ${{ matrix.artifact }}
 
       - name: Upload artifact

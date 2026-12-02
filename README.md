@@ -18,24 +18,67 @@
 
 ## 从源码构建
 
-依赖：Qt 6.11+（含 Multimedia / SVG）、CMake、Ninja。
+依赖：Qt 6.11.1（含 Multimedia / SVG / TextToSpeech）、CMake ≥ 3.25、Ninja、编译器
+（Windows 用 Qt 自带的 MinGW 13.1）。
+
+脚本会自动在常见位置找 Qt（`%QTDIR%`、`D:\software\Qt`、`C:\Qt`、`~/Qt`），找不到时用
+`--qt <dir>` 指定。所有产物统一输出到 `bin_<平台>` 目录。
+
+### 一键构建
+
+```bat
+rem Windows：桌面 + Android
+src\scripts\build_all.bat
+```
+
+```bash
+# Linux / macOS：自动按平台分发
+bash src/scripts/build_all.sh
+```
 
 ### Windows 桌面
 
 ```bat
-qt-cmake -S . -B build-release -DCMAKE_BUILD_TYPE=Release -G Ninja
-cmake --build build-release
-build-release\src\FuruiFrench.exe
+src\scripts\build_windows.bat
 ```
+
+产物：`bin_windows\`（exe + 完整 Qt 运行时，可直接运行）与
+`bin_windows\FuruiFrench-windows-x64.zip`（发布包）。
+
+参数：`--qt <dir>`、`--mingw <dir>`、`--debug`、`--clean`、`--no-deploy`（只编译）、
+`--no-zip`。
 
 ### Android (arm64-v8a)
 
 ```bat
 src\scripts\build_android.bat
-rem 产物: bin-android\FuruiFrench-android-arm64-v8a.apk
 ```
 
+产物：
+- `bin_android\FuruiFrench-android-arm64-v8a-unsigned.apk`（androiddeployqt 原始产出）
+- `bin_android\FuruiFrench-android-arm64-v8a.apk`（zipalign + apksigner 签名）
+
 需要 Android SDK（platform-tools / build-tools）、NDK 27.x、JDK 17+。
+参数：`--qt <dir>`、`--sdk <dir>`、`--ndk <dir>`、`--no-sign`、`--clean`。
+
+### Linux
+
+```bash
+bash src/scripts/build_linux.sh
+```
+
+产物：`bin_linux/FuruiFrench-linux-x86_64.AppImage`（自包含，解压即用）。
+需要 Qt 6 运行依赖（`libpulse-dev`、`libxcb-*` 等，见 `release.yml`）。
+参数：`--qt <dir>`、`--clean`、`--no-appimage`（只产裸二进制）。
+
+### macOS
+
+```bash
+bash src/scripts/build_macos.sh
+```
+
+产物：`bin_macos/FuruiFrench.app` 与 `bin_macos/FuruiFrench-macos-x86_64.zip`。
+参数：`--qt <dir>`、`--clean`、`--no-zip`、`--no-deploy`。
 
 ## 项目结构
 

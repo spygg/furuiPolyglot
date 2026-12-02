@@ -2,17 +2,15 @@ import QtQuick 2.15
 import QtQuick.Controls 2.15
 import QtQuick.Layouts 1.15
 
-// CGTN radio player page: dark stage, rotating vinyl disc, "On Air" watermark,
-// gold station title and a blue circular play/pause button.
-Rectangle {
+// 广播页：作为「观看」tab 下的一个子页（电视 / 直播 / 广播 / 视频 / 纪录片）。
+// 保持主题一致性：顶部是当前电台的 hero 卡（旋转唱盘 + 均衡器），下面是电台列表。
+// 真正的播放由 window 级 MediaPlayer 负责，这里只发信号。
+Item {
     id: page
 
     signal playRequested(var channel)
-    signal backRequested()
 
-    color: "#101114"
-
-    property var currentStation: {
+    readonly property var current: {
         for (let i = 0; i < Content.radioChannels.count; ++i) {
             const c = Content.radioChannels.get(i)
             if (c.id === win.mediaId)
@@ -21,177 +19,241 @@ Rectangle {
         return Content.radioChannels.count > 0 ? Content.radioChannels.get(0) : null
     }
     readonly property bool isPlaying: win.playing && win.mediaKind === "radio"
-
-    Item {
-        id: toolbar
-        anchors.top: parent.top
-        anchors.left: parent.left
-        anchors.right: parent.right
-        height: Theme.titleBarHeight
-
-        Glyph {
-            anchors.left: parent.left
-            anchors.leftMargin: Theme.spaceMd
-            anchors.verticalCenter: parent.verticalCenter
-            name: "back"
-            color: "#F2F3F5"
-            font.pixelSize: Theme.px(26)
-            MouseArea { anchors.fill: parent; onClicked: page.backRequested() }
-        }
-        Text {
-            anchors.centerIn: parent
-            text: "Radio"
-            color: "white"
-            font.pixelSize: Theme.fontLg
-            font.bold: true
-        }
-    }
+    readonly property bool isThis: page.current !== null && win.mediaId === page.current.id
 
     Flickable {
-        anchors.top: toolbar.bottom
-        anchors.bottom: parent.bottom
-        anchors.left: parent.left
-        anchors.right: parent.right
-        contentHeight: stageColumn.implicitHeight + Theme.spaceLg
+        anchors.fill: parent
+        contentHeight: column.implicitHeight + Theme.spaceLg
         clip: true
 
         Column {
-            id: stageColumn
+            id: column
             anchors.left: parent.left
             anchors.right: parent.right
-            anchors.top: parent.top
-            anchors.topMargin: Theme.spaceMd
             spacing: Theme.spaceMd
 
-            // "On Air" watermark behind the disc
-            Item {
+            // ---------------- 标题 ----------------
+            Column {
                 anchors.left: parent.left
                 anchors.right: parent.right
-                height: Theme.px(340)
+                anchors.leftMargin: Theme.spaceMd
+                anchors.rightMargin: Theme.spaceMd
+                spacing: Theme.px(2)
 
                 Text {
-                    anchors.centerIn: parent
-                    text: "On Air"
-                    color: "#2A2D33"
-                    font.pixelSize: Theme.px(96)
+                    text: "广播 · Radio"
+                    color: Theme.text
+                    font.pixelSize: Theme.fontXl
+                    font.bold: true
+                }
+                Text {
+                    text: "法语电台直播 · 支持后台收听，拔耳机自动暂停"
+                    color: Theme.faintText
+                    font.pixelSize: Theme.fontXs
+                }
+            }
+
+            // ---------------- 当前电台 hero ----------------
+            Rectangle {
+                id: hero
+                anchors.left: parent.left
+                anchors.right: parent.right
+                anchors.leftMargin: Theme.spaceMd
+                anchors.rightMargin: Theme.spaceMd
+                height: Theme.px(176)
+                radius: Theme.radiusXl
+                clip: true
+                color: "#12172A"
+
+                gradient: Gradient {
+                    orientation: Gradient.Horizontal
+                    GradientStop { position: 0.0; color: "#1D4EA8" }
+                    GradientStop { position: 0.55; color: "#16264A" }
+                    GradientStop { position: 1.0; color: "#0E1526" }
+                }
+
+                Text {
+                    anchors.right: parent.right
+                    anchors.rightMargin: Theme.spaceMd
+                    anchors.verticalCenter: parent.verticalCenter
+                    text: "ON AIR"
+                    color: "#12FFFFFF"
+                    font.pixelSize: Theme.px(64)
                     font.bold: true
                 }
 
-                // Vinyl disc
-                Item {
-                    id: disc
-                    anchors.centerIn: parent
-                    width: Theme.px(280)
-                    height: width
+                RowLayout {
+                    anchors.fill: parent
+                    anchors.margins: Theme.spaceMd
+                    spacing: Theme.spaceMd
 
-                    RotationAnimation on rotation {
-                        from: 0
-                        to: 360
-                        duration: 6000
-                        loops: Animation.Infinite
-                        running: page.isPlaying
-                    }
+                    // 唱盘
+                    Item {
+                        Layout.preferredWidth: Theme.px(116)
+                        Layout.preferredHeight: Theme.px(116)
+                        Layout.alignment: Qt.AlignVCenter
 
-                    Rectangle {
-                        anchors.fill: parent
-                        radius: width / 2
-                        border.width: Theme.px(10)
-                        border.color: "#1E4FD8"
-                        gradient: Gradient {
-                            orientation: Gradient.Horizontal
-                            GradientStop { position: 0.0; color: "#191B1F" }
-                            GradientStop { position: 0.5; color: "#26282D" }
-                            GradientStop { position: 1.0; color: "#131417" }
+                        RotationAnimation on rotation {
+                            from: 0; to: 360
+                            duration: 7000
+                            loops: Animation.Infinite
+                            running: page.isPlaying && page.isThis
+                        }
+
+                        Rectangle {
+                            anchors.fill: parent
+                            radius: width / 2
+                            color: "#0A0C12"
+                            border.width: Theme.px(3)
+                            border.color: "#2C4F9E"
+                        }
+                        Rectangle {
+                            anchors.centerIn: parent
+                            width: parent.width * 0.62
+                            height: width
+                            radius: width / 2
+                            color: "#131722"
+                        }
+                        Rectangle {
+                            anchors.centerIn: parent
+                            width: parent.width * 0.38
+                            height: width
+                            radius: width / 2
+                            gradient: Gradient {
+                                GradientStop { position: 0.0; color: "#E8C583" }
+                                GradientStop { position: 1.0; color: "#B0812F" }
+                            }
+                            Icon {
+                                anchors.centerIn: parent
+                                name: "radio"
+                                color: "#241A08"
+                                size: Theme.px(22)
+                            }
                         }
                     }
-                    Rectangle {
-                        anchors.centerIn: parent
-                        width: parent.width * 0.62
-                        height: width
-                        radius: width / 2
-                        color: "#0D0E10"
-                    }
-                    Rectangle {
-                        anchors.centerIn: parent
-                        width: parent.width * 0.4
-                        height: width
-                        radius: width / 2
-                        gradient: Gradient {
-                            GradientStop { position: 0.0; color: "#2E62F0" }
-                            GradientStop { position: 1.0; color: "#1E3FA8" }
+
+                    // 信息 + 均衡器
+                    ColumnLayout {
+                        Layout.fillWidth: true
+                        spacing: Theme.px(5)
+
+                        Rectangle {
+                            Layout.preferredWidth: Theme.px(54)
+                            Layout.preferredHeight: Theme.px(18)
+                            radius: Theme.px(4)
+                            color: "#D9291C"
+                            Row {
+                                anchors.centerIn: parent
+                                spacing: Theme.px(4)
+                                Rectangle {
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    width: Theme.px(5); height: width; radius: width / 2
+                                    color: "white"
+                                    SequentialAnimation on opacity {
+                                        loops: Animation.Infinite
+                                        running: page.isPlaying
+                                        NumberAnimation { from: 1; to: 0.3; duration: 700 }
+                                        NumberAnimation { from: 0.3; to: 1; duration: 700 }
+                                    }
+                                }
+                                Text {
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    text: "LIVE"
+                                    color: "white"
+                                    font.pixelSize: Theme.px(10)
+                                    font.bold: true
+                                }
+                            }
                         }
 
                         Text {
-                            anchors.centerIn: parent
-                            width: parent.width * 0.86
-                            text: "CGTN\nRADIO\nFrançais"
-                            color: "#F5DFA0"
-                            font.pixelSize: Theme.px(16)
+                            Layout.fillWidth: true
+                            text: page.current ? (page.current.name || "Radio") : "Radio"
+                            color: "white"
+                            font.pixelSize: Theme.fontXl
                             font.bold: true
-                            horizontalAlignment: Text.AlignHCenter
+                            elide: Text.ElideRight
+                        }
+                        Text {
+                            Layout.fillWidth: true
+                            text: page.current ? (page.current.desc || "") : ""
+                            color: "#BFC9DC"
+                            font.pixelSize: Theme.fontXs
                             wrapMode: Text.WordWrap
+                            maximumLineCount: 2
+                            elide: Text.ElideRight
+                        }
+
+                        Row {
+                            Layout.preferredHeight: Theme.px(18)
+                            spacing: Theme.px(3)
+                            Repeater {
+                                model: 14
+                                Rectangle {
+                                    width: Theme.px(3)
+                                    radius: Theme.px(2)
+                                    color: "#E8C583"
+                                    anchors.bottom: parent.bottom
+                                    height: Theme.px(5)
+                                    opacity: page.isPlaying ? 0.9 : 0.28
+                                    SequentialAnimation on height {
+                                        running: page.isPlaying
+                                        loops: Animation.Infinite
+                                        NumberAnimation {
+                                            from: Theme.px(4); to: Theme.px(7 + (index % 4) * 4)
+                                            duration: 320 + (index % 5) * 90
+                                            easing.type: Easing.InOutQuad
+                                        }
+                                        NumberAnimation {
+                                            from: Theme.px(7 + (index % 4) * 4); to: Theme.px(4)
+                                            duration: 320 + (index % 5) * 90
+                                            easing.type: Easing.InOutQuad
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    // 播放按钮
+                    Rectangle {
+                        Layout.preferredWidth: Theme.px(52)
+                        Layout.preferredHeight: Theme.px(52)
+                        Layout.alignment: Qt.AlignVCenter
+                        radius: Theme.px(26)
+                        color: page.isPlaying && page.isThis ? "#2EFFFFFF" : "#E8C583"
+                        border.width: page.isPlaying && page.isThis ? 1 : 0
+                        border.color: "#55FFFFFF"
+
+                        Icon {
+                            anchors.centerIn: parent
+                            name: page.isPlaying && page.isThis ? "pause" : "play"
+                            color: page.isPlaying && page.isThis ? "white" : "#241A08"
+                            size: Theme.px(20)
+                        }
+                        MouseArea {
+                            anchors.fill: parent
+                            onClicked: {
+                                if (page.isPlaying && page.isThis)
+                                    win.togglePlayback()
+                                else if (page.current)
+                                    page.playRequested(page.current)
+                            }
                         }
                     }
                 }
             }
 
+            // ---------------- 电台列表 ----------------
             Text {
-                anchors.horizontalCenter: parent.horizontalCenter
-                text: page.currentStation ? (page.currentStation.name || "CGTN Radio") : "CGTN Radio"
-                color: "#D9C083"
-                font.pixelSize: Theme.fontXl
+                anchors.left: parent.left
+                anchors.leftMargin: Theme.spaceMd
+                text: "全部电台"
+                color: Theme.text
+                font.pixelSize: Theme.fontMd
                 font.bold: true
             }
 
-            Text {
-                anchors.left: parent.left
-                anchors.right: parent.right
-                anchors.leftMargin: Theme.spaceLg
-                anchors.rightMargin: Theme.spaceLg
-                text: page.currentStation ? (page.currentStation.desc || "") : ""
-                color: "#B9BDC6"
-                font.pixelSize: Theme.fontSm
-                horizontalAlignment: Text.AlignHCenter
-                wrapMode: Text.WordWrap
-            }
-
-            // Play / pause button (CGTN blue circle)
-            Rectangle {
-                anchors.horizontalCenter: parent.horizontalCenter
-                width: Theme.px(64)
-                height: Theme.px(64)
-                radius: Theme.px(32)
-                color: page.isPlaying ? "#23262B" : "#2C5CE6"
-                border.width: 1
-                border.color: page.isPlaying ? "#3A3E45" : "#5A7FF0"
-
-                Glyph {
-                    anchors.centerIn: parent
-                    name: page.isPlaying ? "pause" : "play"
-                    color: page.isPlaying ? "#D9C083" : "white"
-                    font.pixelSize: Theme.px(22)
-                }
-                MouseArea {
-                    anchors.fill: parent
-                    anchors.margins: -Theme.px(10)
-                    onClicked: {
-                        if (page.isPlaying)
-                            win.togglePlayback()
-                        else if (page.currentStation)
-                            page.playRequested(page.currentStation)
-                    }
-                }
-            }
-
-            Text {
-                anchors.horizontalCenter: parent.horizontalCenter
-                text: page.isPlaying ? "正在直播 · 关闭窗口后可在托盘继续收听"
-                                     : "点击播放 · 支持后台收听"
-                color: "#6E747E"
-                font.pixelSize: Theme.fontXs
-            }
-
-            // Station switcher (dark cards)
             Column {
                 anchors.left: parent.left
                 anchors.right: parent.right
@@ -199,23 +261,29 @@ Rectangle {
                 anchors.rightMargin: Theme.spaceMd
                 spacing: Theme.px(8)
 
-                Text {
-                    text: "所有电台"
-                    color: "#8A8F98"
-                    font.pixelSize: Theme.fontSm
-                    font.bold: true
-                }
-
                 Repeater {
                     model: Content.radioChannels
                     delegate: Rectangle {
+                        id: stationCard
+                        property var entry: model
+                        readonly property bool active: win.mediaId === stationCard.entry.id
+
                         anchors.left: parent.left
                         anchors.right: parent.right
-                        height: Theme.px(60)
+                        height: Theme.px(64)
                         radius: Theme.radiusMd
-                        color: win.mediaId === model.id ? "#1A2E5C" : "#1B1D21"
+                        color: stationCard.active ? Theme.accentSoft : Theme.card
                         border.width: 1
-                        border.color: win.mediaId === model.id ? "#2C5CE6" : "#26282D"
+                        border.color: stationCard.active ? Theme.accent : Theme.line
+
+                        Rectangle {
+                            anchors.left: parent.left
+                            anchors.top: parent.top
+                            anchors.bottom: parent.bottom
+                            width: stationCard.active ? Theme.px(3) : 0
+                            radius: Theme.px(2)
+                            color: Theme.accent
+                        }
 
                         RowLayout {
                             anchors.fill: parent
@@ -227,12 +295,24 @@ Rectangle {
                                 Layout.preferredWidth: Theme.px(40)
                                 Layout.preferredHeight: Theme.px(40)
                                 radius: Theme.px(20)
-                                color: win.mediaId === model.id ? "#2C5CE6" : "#26282D"
-                                Glyph {
+                                color: stationCard.active ? Theme.accent : Theme.cardAlt
+
+                                Row {
                                     anchors.centerIn: parent
-                                    name: win.mediaId === model.id && win.playing ? "pause" : "volume"
-                                    color: win.mediaId === model.id ? "white" : "#9BA0AA"
-                                    font.pixelSize: Theme.px(16)
+                                    spacing: Theme.px(3)
+                                    Repeater {
+                                        model: 3
+                                        Rectangle {
+                                            width: Theme.px(3)
+                                            radius: Theme.px(2)
+                                            color: stationCard.active ? "white" : Theme.subText
+                                            anchors.verticalCenter: parent.verticalCenter
+                                            height: stationCard.active && win.playing
+                                                    ? Theme.px(12 - index * 2)
+                                                    : Theme.px(5 + index * 2)
+                                            Behavior on height { NumberAnimation { duration: 240 } }
+                                        }
+                                    }
                                 }
                             }
 
@@ -241,18 +321,39 @@ Rectangle {
                                 spacing: 0
                                 Text {
                                     Layout.fillWidth: true
-                                    text: model.name || ""
-                                    color: win.mediaId === model.id ? "white" : "#C9CDD4"
-                                    font.pixelSize: Theme.fontSm
-                                    font.bold: win.mediaId === model.id
+                                    text: stationCard.entry.name || ""
+                                    color: stationCard.active ? Theme.accent : Theme.text
+                                    font.pixelSize: Theme.fontMd
+                                    font.bold: true
                                     elide: Text.ElideRight
                                 }
                                 Text {
                                     Layout.fillWidth: true
-                                    text: model.desc || ""
-                                    color: "#6E747E"
+                                    text: stationCard.entry.desc || ""
+                                    color: Theme.faintText
                                     font.pixelSize: Theme.fontXs
                                     elide: Text.ElideRight
+                                }
+                            }
+
+                            Text {
+                                visible: stationCard.active && win.playing
+                                text: "直播中"
+                                color: Theme.accent
+                                font.pixelSize: Theme.fontXs
+                                font.bold: true
+                            }
+
+                            Rectangle {
+                                Layout.preferredWidth: Theme.px(34)
+                                Layout.preferredHeight: Theme.px(34)
+                                radius: Theme.px(17)
+                                color: stationCard.active ? Theme.accent : Theme.accentSoft
+                                Icon {
+                                    anchors.centerIn: parent
+                                    name: stationCard.active && win.playing ? "pause" : "play"
+                                    color: stationCard.active ? "white" : Theme.accent
+                                    size: Theme.px(14)
                                 }
                             }
                         }
@@ -260,10 +361,10 @@ Rectangle {
                         MouseArea {
                             anchors.fill: parent
                             onClicked: {
-                                if (win.mediaId === model.id && win.playing)
+                                if (stationCard.active && win.playing)
                                     win.togglePlayback()
                                 else
-                                    page.playRequested(model)
+                                    page.playRequested(stationCard.entry)
                             }
                         }
                     }

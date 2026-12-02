@@ -1,63 +1,71 @@
 import QtQuick 2.15
 import QtQuick.Controls 2.15
 import QtQuick.Layouts 1.15
+import QtQuick.Window 2.15
 import QtMultimedia
 
 ApplicationWindow {
     id: win
     visible: true
     readonly property bool isAndroid: Qt.platform.os === "android"
-    // Phone portrait (~360dp) cannot fit the full desktop masthead: drop the
-    // inline search field and the TV glyph (bottom nav covers both).
-    readonly property bool compactHeader: width < Theme.px(600)
+    readonly property bool isMac: Qt.platform.os === "osx"
+    // Windows / Linux 桌面用自绘标题栏：去掉系统边框后窗口更干净，
+    // 也避免深色主题下顶栏出现一条系统色。macOS 保留原生红绿灯与圆角。
+    readonly property bool frameless: !isAndroid && !isMac
+    // 手机竖屏（约 360dp）放不下完整报头：隐藏搜索胶囊与 TV 图标。
+    readonly property bool compactHeader: width < Theme.px(680)
+
+    // Android 全面屏：状态栏 / 手势条高度由 Java 侧回传，QML 自己留白，
+    // 内容因此可以画到状态栏下面（不再整体下移一条黑边）。
+    readonly property int topInset: Platform.topInset
+    readonly property int bottomInset: Platform.bottomInset
+
     width: 1180
     height: 780
-    minimumWidth: isAndroid ? 0 : 860
-    minimumHeight: isAndroid ? 0 : 600
+    minimumWidth: isAndroid ? 0 : 900
+    minimumHeight: isAndroid ? 0 : 620
     title: "福瑞法语 · 法语学习"
     color: Theme.bg
+    flags: frameless ? (Qt.Window | Qt.FramelessWindowHint) : Qt.Window
 
-    property string currentTab: Settings.lastTab || "home"
+    property string currentTab: {
+        const saved = Settings.lastTab || "home"
+        return ["home", "read", "watch", "vocab"].indexOf(saved) >= 0 ? saved : "home"
+    }
     property string searchText: ""
     property string mediaUrl: ""
     property string mediaTitle: ""
     property string mediaKind: ""
     property string mediaId: ""
+    property var mediaMirrors: []
+    property int mediaMirrorIndex: 0
     property bool videoMode: false
     property bool videoFullscreen: false
     property bool playing: player.playbackState === MediaPlayer.PlayingState
     property int wordRequestSeq: 1000
 
-    // The 16:9 stage is shown docked at the top of the watch tab (CGTN TV
-    // layout); fullscreen expands it over the whole content area.
+    // 16:9 舞台停靠在「观看」页顶部（CGTN 电视页布局），全屏时盖住整个内容区。
     readonly property bool stageVisible: videoMode && currentTab === "watch"
     property int watchTab: 0
+    // 被其它应用抢焦点时我们暂停；短暂丢失（来电/导航）恢复后自动续播。
+    property bool resumeAfterFocus: false
 
     onCurrentTabChanged: {
         Settings.lastTab = currentTab
         win.videoFullscreen = false
     }
 
-    // Background playback: hiding the window keeps the QML engine and the
-    // MediaPlayer alive, so live TV/radio keep playing. On Android the app
-    // moves to the background (moveTaskToBack) instead of hiding to tray.
-    // Android back key maps to the window close event: leave the radio
-    // player / video fullscreen first, then close popups, then background
-    // playback, and only a plain non-playing app may exit.
+    // 后台播放：隐藏窗口后 QML 引擎与 MediaPlayer 仍然存活，直播不断。
+    // Android 上 back 键映射到 close 事件：先退全屏/弹窗，再决定是否退到后台。
     onClosing: function(close) {
-        if (radioFull.visible) {
-            close.accepted = false
-            radioFull.visible = false
-            return
-        }
         if (win.videoFullscreen) {
             close.accepted = false
             win.videoFullscreen = false
             return
         }
-        if (wordPopup.visible) {
+        if (radioFull.visible) {
             close.accepted = false
-            wordPopup.close()
+            radioFull.visible = false
             return
         }
         for (let i = 0; i < popups.length; ++i) {
@@ -81,19 +89,26 @@ ApplicationWindow {
         }
     }
 
-    readonly property var popups: [articlePopup, radioPopup, learnPopup, settingsPopup]
+    readonly property var popups: [readerPopup, articlePopup, searchPopup, settingsPopup]
 
     function tabIndex(name) {
-        if (name === "watch") return 1
-        if (name === "explore") return 2
+        if (name === "read") return 1
+        if (name === "watch") return 2
+        if (name === "vocab") return 3
         return 0
     }
 
-    function applySearch(text) {
-        searchField.text = text
-        win.searchText = text
-        Content.search(text)
-        win.currentTab = "explore"
+    function toggleMaximized() {
+        if (visibility === Window.Maximized)
+            showNormal()
+        else
+            showMaximized()
+    }
+
+    function openSearch(query) {
+        searchPage.query = query || ""
+        searchPopup.open()
+        searchPage.focusField()
     }
 
     function playChannel(channel, kind) {
@@ -102,6 +117,12 @@ ApplicationWindow {
             toast.show("暂无播放地址", "error")
             return
         }
+        win.mediaMirrors = channel.urls && channel.urls.length > 0 ? channel.urls : [url]
+        win.mediaMirrorIndex = 0
+        startPlayback(url, channel, kind)
+    }
+
+    function startPlayback(url, channel, kind) {
         win.mediaUrl = url
         win.mediaTitle = channel.name || channel.title || ""
         win.mediaKind = kind
@@ -111,7 +132,19 @@ ApplicationWindow {
         player.source = url
         player.play()
         Tray.setNowPlaying(win.mediaTitle, kind === "radio" ? "广播直播" : "电视直播")
-        toast.show("正在播放：" + win.mediaTitle, "success")
+        toast.show((kind === "radio" ? "正在收听：" : "正在播放：") + win.mediaTitle, "success")
+    }
+
+    // 直播源失效时自动换下一条镜像线路；都失败才提示。
+    function tryNextMirror() {
+        if (win.mediaMirrorIndex + 1 >= win.mediaMirrors.length)
+            return false
+        ++win.mediaMirrorIndex
+        const url = win.mediaMirrors[win.mediaMirrorIndex]
+        win.mediaUrl = url
+        player.source = url
+        player.play()
+        return true
     }
 
     function togglePlayback() {
@@ -136,14 +169,18 @@ ApplicationWindow {
         articlePopup.showArticle(article)
     }
 
+    function openReading(item) {
+        readerPopup.showReading(item)
+    }
+
     function openWord(word, x, y) {
-        wordPopup.show(word, x, y, ++win.wordRequestSeq)
+        articlePage.showWord(word, x, y)
     }
 
     function openPopup(name) {
-        if (name === "radio") radioPopup.open()
-        else if (name === "learn") learnPopup.open()
-        else if (name === "settings") settingsPopup.open()
+        if (name === "settings") settingsPopup.open()
+        else if (name === "search") openSearch("")
+        else if (name === "vocab") win.currentTab = "vocab"
     }
 
     function translateCurrentArticle() {
@@ -152,41 +189,74 @@ ApplicationWindow {
     }
 
     // ------------------------------------------------------------------
-    // Playback engine (lives at window level so page changes never stop it)
+    // Playback engine（挂在窗口层，切页面/开弹窗都不会中断）
     // ------------------------------------------------------------------
     MediaPlayer {
         id: player
         audioOutput: AudioOutput {
             id: audioOutput
-            volume: Settings.volume
+            // 导航播报等 CAN_DUCK 场景由系统要求压低，不要暂停
+            volume: Settings.volume * (Platform.ducked ? 0.32 : 1.0)
         }
-        videoOutput: videoOutput
+        // 广播是纯音频：不绑定 VideoOutput，避免 0×0 的视频槽影响部分后端的音频输出。
+        videoOutput: win.videoMode ? videoOutput : null
 
         onPlaybackStateChanged: {
-            if (playbackState === MediaPlayer.PlayingState && win.mediaTitle)
-                Tray.setNowPlaying(win.mediaTitle, win.mediaKind === "radio" ? "广播直播" : "电视直播")
+            if (playbackState === MediaPlayer.PlayingState) {
+                if (win.mediaTitle)
+                    Tray.setNowPlaying(win.mediaTitle, win.mediaKind === "radio" ? "广播直播" : "电视直播")
+                Platform.acquireAudioFocus()
+            } else {
+                Platform.releaseAudioFocus()
+                if (playbackState === MediaPlayer.PausedState)
+                    win.resumeAfterFocus = false
+            }
         }
         onMediaStatusChanged: {
             if (mediaStatus === MediaPlayer.EndOfMedia && win.mediaKind === "video")
                 toast.show("视频已播放结束", "info")
-            if (mediaStatus === MediaPlayer.InvalidMedia && win.mediaUrl)
-                toast.show("无法播放该直播源，请稍后重试", "error")
+            if (mediaStatus === MediaPlayer.InvalidMedia && win.mediaUrl) {
+                if (!win.tryNextMirror())
+                    toast.show("无法播放该直播源，请稍后重试", "error")
+            }
         }
         onErrorOccurred: function(error, errorString) {
-            if (errorString && error !== MediaPlayer.NoError)
+            if (error === MediaPlayer.NoError)
+                return
+            if (win.tryNextMirror())
+                return
+            if (errorString && errorString.length > 0)
                 toast.show("播放错误：" + errorString, "error")
         }
     }
 
+    Connections {
+        target: Platform
+        // 其它应用开始放音 / 拔掉耳机：暂停（短暂丢失时记住状态，焦点回来续播）
+        function onInterruption(transient) {
+            if (win.playing) {
+                win.resumeAfterFocus = transient
+                player.pause()
+            } else {
+                win.resumeAfterFocus = false
+            }
+        }
+        function onResumeRequested() {
+            if (win.resumeAfterFocus && win.mediaUrl !== "")
+                player.play()
+            win.resumeAfterFocus = false
+        }
+    }
+
     // ------------------------------------------------------------------
-    // Header (CGTN-inspired masthead: white bar, gold wordmark)
+    // 报头（CGTN 风格：白底、金色字标；桌面端兼作无边框窗口的拖动区）
     // ------------------------------------------------------------------
     Rectangle {
         id: header
         anchors.top: parent.top
         anchors.left: parent.left
         anchors.right: parent.right
-        height: Theme.titleBarHeight + Theme.px(8)
+        height: Theme.titleBarHeight + win.topInset
         visible: !win.videoFullscreen
         color: Theme.surface
         z: 10
@@ -199,21 +269,33 @@ ApplicationWindow {
             color: Theme.line
         }
 
-        RowLayout {
+        // 拖动 / 双击最大化（放在最底层，按钮区域优先接收点击）
+        MouseArea {
             anchors.fill: parent
+            enabled: win.frameless
+            onPressed: win.startSystemMove()
+            onDoubleClicked: win.toggleMaximized()
+        }
+
+        RowLayout {
+            anchors.top: parent.top
+            anchors.topMargin: win.topInset
+            anchors.left: parent.left
+            anchors.right: parent.right
             anchors.leftMargin: Theme.spaceMd
-            anchors.rightMargin: Theme.spaceMd
+            anchors.rightMargin: win.frameless ? Theme.px(6) : Theme.spaceMd
+            height: Theme.titleBarHeight
             spacing: Theme.spaceMd
 
             Row {
                 id: brandRow
-                Layout.preferredWidth: compactHeader ? brandRow.implicitWidth : Theme.px(180)
-                spacing: Theme.px(6)
+                Layout.preferredWidth: win.compactHeader ? brandRow.implicitWidth : Theme.px(190)
+                spacing: Theme.px(7)
                 Text {
                     anchors.verticalCenter: parent.verticalCenter
                     text: "CGTN"
                     color: Theme.gold
-                    font.pixelSize: Theme.px(28)
+                    font.pixelSize: Theme.px(27)
                     font.bold: true
                     font.letterSpacing: Theme.px(2)
                 }
@@ -224,108 +306,98 @@ ApplicationWindow {
                     color: Theme.subText
                     font.pixelSize: Theme.fontXs
                     font.bold: true
+                    font.letterSpacing: Theme.px(1)
                 }
             }
 
+            // 搜索胶囊：点开全屏搜索页（手机/桌面一致，省掉一块会抢焦点的输入框）
             Rectangle {
-                visible: !compactHeader
+                visible: !win.compactHeader
                 Layout.fillWidth: true
-                Layout.preferredWidth: Theme.px(280)
-                Layout.maximumWidth: Theme.px(460)
+                Layout.preferredWidth: Theme.px(300)
+                Layout.maximumWidth: Theme.px(470)
+                Layout.minimumWidth: Theme.px(200)
                 height: Theme.px(36)
                 radius: Theme.px(18)
-                color: Theme.cardAlt
+                color: searchMa.containsMouse ? Theme.hover : Theme.cardAlt
+                border.width: 1
+                border.color: searchMa.containsMouse ? Theme.line : "transparent"
 
-                Glyph {
-                    id: searchGlyph
+                Row {
                     anchors.left: parent.left
-                    anchors.leftMargin: Theme.px(10)
+                    anchors.leftMargin: Theme.px(13)
                     anchors.verticalCenter: parent.verticalCenter
-                    name: "search"
-                    color: Theme.faintText
-                    font.pixelSize: Theme.px(16)
-                }
-                TextField {
-                    id: searchField
-                    anchors.left: searchGlyph.right
-                    anchors.leftMargin: Theme.px(6)
-                    anchors.right: clearSearch.left
-                    anchors.verticalCenter: parent.verticalCenter
-                    placeholderText: "搜索法语新闻 / 单词"
-                    placeholderTextColor: Theme.faintText
-                    color: Theme.text
-                    font.pixelSize: Theme.fontSm
-                    background: Item {}
-                    onTextChanged: {
-                        win.searchText = text
-                        if (text.trim().length > 0) {
-                            Content.search(text.trim())
-                            win.currentTab = "explore"
-                        }
+                    spacing: Theme.px(8)
+                    Icon {
+                        anchors.verticalCenter: parent.verticalCenter
+                        name: "search"
+                        color: Theme.faintText
+                        implicitWidth: Theme.px(15)
+                        implicitHeight: implicitWidth
+                        weight: 2.0
+                    }
+                    Text {
+                        anchors.verticalCenter: parent.verticalCenter
+                        text: "搜索法语新闻 / 单词"
+                        color: Theme.faintText
+                        font.pixelSize: Theme.fontSm
                     }
                 }
-                Glyph {
-                    id: clearSearch
-                    anchors.right: parent.right
-                    anchors.rightMargin: Theme.px(10)
-                    anchors.verticalCenter: parent.verticalCenter
-                    name: "close"
-                    color: Theme.faintText
-                    font.pixelSize: Theme.px(14)
-                    visible: searchField.text.length > 0
-                    MouseArea {
-                        anchors.fill: parent
-                        onClicked: {
-                            searchField.text = ""
-                            win.searchText = ""
-                        }
-                    }
+
+                MouseArea {
+                    id: searchMa
+                    anchors.fill: parent
+                    hoverEnabled: true
+                    cursorShape: Qt.PointingHandCursor
+                    onClicked: win.openSearch("")
                 }
             }
 
             Item { Layout.fillWidth: true }
 
-            // Compact header: search jumps to the explore tab, which owns the
-            // full search field.
-            Glyph {
-                visible: compactHeader
-                Layout.preferredWidth: Theme.px(30)
+            // 紧凑报头：搜索退化为图标
+            Icon {
+                visible: win.compactHeader
+                Layout.preferredWidth: Theme.px(24)
+                Layout.preferredHeight: Theme.px(24)
                 name: "search"
                 color: Theme.text
-                MouseArea { anchors.fill: parent; onClicked: win.currentTab = "explore" }
+                MouseArea { anchors.fill: parent; onClicked: win.openSearch("") }
             }
 
-            // TV icon opens the watch tab (CGTN top-right TV glyph).
-            Glyph {
-                visible: !compactHeader
-                Layout.preferredWidth: Theme.px(30)
+            Icon {
+                visible: !win.compactHeader
+                Layout.preferredWidth: Theme.px(22)
+                Layout.preferredHeight: Theme.px(22)
                 name: "tv"
-                color: Theme.text
+                color: win.currentTab === "watch" ? Theme.gold : Theme.text
                 MouseArea { anchors.fill: parent; onClicked: win.currentTab = "watch" }
             }
-            Glyph {
-                Layout.preferredWidth: Theme.px(30)
-                name: "radio"
-                color: Theme.text
-                MouseArea { anchors.fill: parent; onClicked: radioPopup.open() }
-            }
-            Glyph {
-                Layout.preferredWidth: Theme.px(30)
-                name: "learn"
-                color: Theme.text
-                MouseArea { anchors.fill: parent; onClicked: learnPopup.open() }
-            }
-            Glyph {
-                Layout.preferredWidth: Theme.px(30)
+
+            Icon {
+                Layout.preferredWidth: Theme.px(22)
+                Layout.preferredHeight: Theme.px(22)
                 name: "settings"
                 color: Theme.text
                 MouseArea { anchors.fill: parent; onClicked: settingsPopup.open() }
+            }
+
+            // 无边框窗口的自绘按钮（Windows / Linux）
+            Row {
+                visible: win.frameless
+                spacing: 0
+                WindowButton { kind: "min"; onClicked: win.showMinimized() }
+                WindowButton {
+                    kind: win.visibility === Window.Maximized ? "restore" : "max"
+                    onClicked: win.toggleMaximized()
+                }
+                WindowButton { kind: "close"; danger: true; onClicked: win.close() }
             }
         }
     }
 
     // ------------------------------------------------------------------
-    // Main content
+    // 主内容
     // ------------------------------------------------------------------
     Item {
         id: content
@@ -335,19 +407,19 @@ ApplicationWindow {
         anchors.left: parent.left
         anchors.right: parent.right
 
-        // Watch sub-tabs stay above the video stage (CGTN Regarder layout).
+        // 观看页子标签（CGTN Regarder 布局）：电视 / 直播 / 广播 / 视频 / 纪录片
         Row {
             id: watchTabs
             anchors.top: parent.top
             anchors.left: parent.left
             anchors.right: parent.right
-            height: Theme.px(48)
+            height: Theme.px(46)
             spacing: Theme.spaceLg
             anchors.leftMargin: Theme.spaceMd
             visible: win.currentTab === "watch"
 
             Repeater {
-                model: ["电视", "直播", "视频", "纪录片"]
+                model: ["电视", "直播", "广播", "视频", "纪录片"]
                 delegate: Item {
                     width: watchTabText.implicitWidth + Theme.px(8)
                     height: watchTabs.height
@@ -376,7 +448,7 @@ ApplicationWindow {
             }
         }
 
-        // Top-docked video stage (CGTN TV page: player above, list below).
+        // 顶部停靠的 16:9 视频舞台
         Rectangle {
             id: stage
             anchors.top: win.videoFullscreen ? parent.top
@@ -396,12 +468,8 @@ ApplicationWindow {
                 fillMode: VideoOutput.PreserveAspectFit
             }
 
-            // Click pokes the controls; the bar hides itself after 3.5s.
             property bool controlsVisible: true
 
-            // Tap behaviour: entering fullscreen is a single tap on the video
-            // (what phone users expect); inside fullscreen a tap toggles the
-            // controls and a double tap leaves fullscreen.
             MouseArea {
                 anchors.fill: parent
                 onClicked: {
@@ -487,12 +555,13 @@ ApplicationWindow {
 
                 HomePage { onArticleRequested: win.openArticle(article) }
 
+                ReadingPage { onReadingRequested: win.openReading(item) }
+
                 WatchPage {
                     onPlayRequested: win.playChannel(channel, channel.kind || "tv")
-                    onRadioRequested: radioPopup.open()
+                    onRadioRequested: win.playChannel(channel, "radio")
                 }
-
-                ExplorePage {}
+                VocabPage {}
             }
         }
 
@@ -503,23 +572,44 @@ ApplicationWindow {
         }
     }
 
+    // 无边框窗口的八向缩放热区（最大化时禁用）
+    Repeater {
+        model: win.frameless && win.visibility !== Window.Maximized ? 8 : 0
+        delegate: MouseArea {
+            property var edges: [Qt.LeftEdge, Qt.RightEdge, Qt.TopEdge, Qt.BottomEdge,
+                                 Qt.LeftEdge | Qt.TopEdge, Qt.RightEdge | Qt.TopEdge,
+                                 Qt.LeftEdge | Qt.BottomEdge, Qt.RightEdge | Qt.BottomEdge][index]
+            readonly property int grip: Theme.px(5)
+            width: (edges & Qt.LeftEdge || edges & Qt.RightEdge) ? grip : parent.width
+            height: (edges & Qt.TopEdge || edges & Qt.BottomEdge) ? grip : parent.height - 2 * grip
+            x: (edges & Qt.RightEdge) ? parent.width - grip : 0
+            y: (edges & Qt.BottomEdge) ? parent.height - grip
+               : (edges & Qt.TopEdge) ? 0 : grip
+            z: 60
+            cursorShape: (edges === (Qt.LeftEdge | Qt.TopEdge) || edges === (Qt.RightEdge | Qt.BottomEdge))
+                         ? Qt.SizeFDiagCursor
+                         : (edges === (Qt.RightEdge | Qt.TopEdge) || edges === (Qt.LeftEdge | Qt.BottomEdge))
+                           ? Qt.SizeBDiagCursor
+                           : (edges & Qt.LeftEdge || edges & Qt.RightEdge) ? Qt.SizeHorCursor : Qt.SizeVerCursor
+            onPressed: win.startSystemResize(edges)
+        }
+    }
+
     // ------------------------------------------------------------------
-    // Mini player
+    // 迷你播放条
     // ------------------------------------------------------------------
     Rectangle {
         id: miniPlayer
         anchors.left: parent.left
         anchors.right: parent.right
         anchors.bottom: navBar.top
-        height: win.mediaUrl && !win.videoFullscreen ? Theme.px(52) : 0
+        height: win.mediaUrl && !win.videoFullscreen ? Theme.px(54) : 0
         visible: height > 0
         color: Theme.surface
         border.width: 1
         border.color: Theme.line
         z: 8
 
-        // Tap the bar to open the big player: full-screen page for radio,
-        // full-screen video for TV.
         MouseArea {
             anchors.fill: parent
             onClicked: {
@@ -544,11 +634,12 @@ ApplicationWindow {
                 Layout.preferredHeight: Theme.px(32)
                 radius: Theme.px(16)
                 color: Theme.accent
-                Glyph {
+                Icon {
                     anchors.centerIn: parent
                     name: win.playing ? "pause" : "play"
                     color: "white"
-                    font.pixelSize: Theme.px(14)
+                    implicitWidth: Theme.px(13)
+                    implicitHeight: implicitWidth
                 }
                 MouseArea { anchors.fill: parent; onClicked: win.togglePlayback() }
             }
@@ -571,7 +662,9 @@ ApplicationWindow {
                 }
             }
 
-            Glyph {
+            Icon {
+                Layout.preferredWidth: Theme.px(18)
+                Layout.preferredHeight: Theme.px(18)
                 name: "close"
                 color: Theme.subText
                 MouseArea { anchors.fill: parent; onClicked: win.stopPlayback() }
@@ -580,14 +673,14 @@ ApplicationWindow {
     }
 
     // ------------------------------------------------------------------
-    // Bottom navigation (Home / Watch / Explore, as in CGTN)
+    // 底部导航：首页 / 阅读 / 观看 / 生词
     // ------------------------------------------------------------------
     Rectangle {
         id: navBar
         anchors.bottom: parent.bottom
         anchors.left: parent.left
         anchors.right: parent.right
-        height: Theme.navBarHeight
+        height: Theme.navBarHeight + win.bottomInset
         visible: !win.videoFullscreen
         color: Theme.surface
         border.width: 1
@@ -595,7 +688,10 @@ ApplicationWindow {
         z: 9
 
         RowLayout {
-            anchors.fill: parent
+            anchors.top: parent.top
+            anchors.left: parent.left
+            anchors.right: parent.right
+            height: Theme.navBarHeight
             spacing: 0
             NavButton {
                 Layout.fillWidth: true; Layout.fillHeight: true
@@ -605,19 +701,26 @@ ApplicationWindow {
             }
             NavButton {
                 Layout.fillWidth: true; Layout.fillHeight: true
+                glyph: "read"; label: "阅读"
+                active: win.currentTab === "read"
+                onClicked: win.currentTab = "read"
+            }
+            NavButton {
+                Layout.fillWidth: true; Layout.fillHeight: true
                 glyph: "tv"; label: "观看"
                 active: win.currentTab === "watch"
                 onClicked: win.currentTab = "watch"
             }
             NavButton {
                 Layout.fillWidth: true; Layout.fillHeight: true
-                glyph: "search"; label: "探索"
-                active: win.currentTab === "explore"
-                onClicked: win.currentTab = "explore"
+                glyph: "vocab"; label: "生词"
+                active: win.currentTab === "vocab"
+                onClicked: win.currentTab = "vocab"
             }
         }
     }
-    // Full-screen radio player (opened by tapping the mini player).
+
+    // 全屏广播播放器（点迷你播放条打开）
     RadioNowPlaying {
         id: radioFull
         anchors.fill: parent
@@ -636,7 +739,7 @@ ApplicationWindow {
     }
 
     // ------------------------------------------------------------------
-    // Overlays
+    // 覆盖层
     // ------------------------------------------------------------------
     Popup {
         id: articlePopup
@@ -661,7 +764,7 @@ ApplicationWindow {
     }
 
     Popup {
-        id: radioPopup
+        id: readerPopup
         width: win.width
         height: win.height
         modal: true
@@ -669,15 +772,23 @@ ApplicationWindow {
         closePolicy: Popup.NoAutoClose
         background: Rectangle { color: Theme.bg }
 
-        RadioPage {
+        ReaderPage {
+            id: readerPage
             anchors.fill: parent
-            onBackRequested: radioPopup.close()
-            onPlayRequested: win.playChannel(channel, "radio")
+            onBackRequested: readerPopup.close()
+            onNextRequested: readerPopup.showReading(Content.readings.get(readerPage.nextIndex))
+        }
+
+        function showReading(item) {
+            if (!item)
+                return
+            readerPage.loadReading(item)
+            readerPopup.open()
         }
     }
 
     Popup {
-        id: learnPopup
+        id: searchPopup
         width: win.width
         height: win.height
         modal: true
@@ -685,9 +796,10 @@ ApplicationWindow {
         closePolicy: Popup.NoAutoClose
         background: Rectangle { color: Theme.bg }
 
-        LearnPage {
+        SearchPage {
+            id: searchPage
             anchors.fill: parent
-            onBackRequested: learnPopup.close()
+            onBackRequested: searchPopup.close()
         }
     }
 
@@ -704,12 +816,6 @@ ApplicationWindow {
             anchors.fill: parent
             onBackRequested: settingsPopup.close()
         }
-    }
-
-    WordPopup {
-        id: wordPopup
-        parent: articlePage
-        width: Theme.px(320)
     }
 
     Toast {

@@ -19,10 +19,10 @@ Item {
             anchors.fill: parent
             anchors.leftMargin: Theme.spaceSm
             anchors.rightMargin: Theme.spaceMd
-            Glyph {
+            Icon {
                 name: "back"
                 color: Theme.text
-                font.pixelSize: Theme.px(26)
+                size: Theme.px(26)
                 MouseArea { anchors.fill: parent; onClicked: page.backRequested() }
             }
             Text {
@@ -177,10 +177,10 @@ Item {
                                 elide: Text.ElideRight
                             }
                         }
-                        Glyph {
+                        Icon {
                             name: "trash"
                             color: Theme.faintText
-                            font.pixelSize: Theme.px(15)
+                            size: Theme.px(15)
                             MouseArea {
                                 anchors.fill: parent
                                 onClicked: AppTranslate.removeWord(model.word || "")

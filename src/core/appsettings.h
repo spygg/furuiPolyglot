@@ -52,6 +52,19 @@ public:
     void setVocabulary(const QVariantList &words);
     Q_INVOKABLE void saveVocabulary(const QVariantList &words);
 
+    QString youdaoAppKey() const { return m_youdaoKey; }
+    void setYoudaoAppKey(const QString &key);
+    QString youdaoAppSecret() const { return m_youdaoSecret; }
+    void setYoudaoAppSecret(const QString &secret);
+
+    // 阅读进度：book id -> 0..100。存成一个 JSON map，避免每本书一个 key。
+    Q_INVOKABLE int readingProgress(const QString &id) const;
+    Q_INVOKABLE void setReadingProgress(const QString &id, int percent);
+    Q_PROPERTY(QVariantMap readingProgressAll READ readingProgressAll NOTIFY readingProgressChanged)
+
+    QString lastReadingId() const { return m_lastReadingId; }
+    void setLastReadingId(const QString &id);
+
 signals:
     void themeModeChanged();
     void fontScaleChanged();
@@ -64,6 +77,9 @@ signals:
     void vocabularyChanged();
     void autoCheckUpdateChanged();
     void lastCheckAtChanged();
+    void youdaoCredentialsChanged();
+    void readingProgressChanged();
+    void lastReadingIdChanged();
 
 private:
     QSettings m_settings;
@@ -78,6 +94,12 @@ private:
     QVariantList m_vocabulary;
     bool m_autoCheckUpdate = true;
     QString m_lastCheckAt;
+    QString m_youdaoKey;
+    QString m_youdaoSecret;
+    QVariantMap m_readingProgress;
+    QString m_lastReadingId;
+
+    QVariantMap readingProgressAll() const { return m_readingProgress; }
 
 public:
     Q_PROPERTY(int themeMode READ themeMode WRITE setThemeMode NOTIFY themeModeChanged)
@@ -91,4 +113,7 @@ public:
     Q_PROPERTY(QVariantList vocabulary READ vocabulary WRITE setVocabulary NOTIFY vocabularyChanged)
     Q_PROPERTY(bool autoCheckUpdate READ autoCheckUpdate WRITE setAutoCheckUpdate NOTIFY autoCheckUpdateChanged)
     Q_PROPERTY(QString lastCheckAt READ lastCheckAt WRITE setLastCheckAt NOTIFY lastCheckAtChanged)
+    Q_PROPERTY(QString youdaoAppKey READ youdaoAppKey WRITE setYoudaoAppKey NOTIFY youdaoCredentialsChanged)
+    Q_PROPERTY(QString youdaoAppSecret READ youdaoAppSecret WRITE setYoudaoAppSecret NOTIFY youdaoCredentialsChanged)
+    Q_PROPERTY(QString lastReadingId READ lastReadingId WRITE setLastReadingId NOTIFY lastReadingIdChanged)
 };

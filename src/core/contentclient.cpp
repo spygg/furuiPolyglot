@@ -15,6 +15,7 @@ ContentClient::ContentClient(QObject *parent)
     : QObject(parent)
 {
     m_articles = new VariantListModel(this);
+    m_readings = new VariantListModel(this);
     m_videos = new VariantListModel(this);
     m_tvChannels = new VariantListModel(this);
     m_radioChannels = new VariantListModel(this);
@@ -29,6 +30,7 @@ void ContentClient::load()
 
     m_allArticles = readBundled(QStringLiteral("articles"));
     m_articles->setItems(m_allArticles);
+    m_readings->setItems(readBundled(QStringLiteral("readings")));
     m_videos->setItems(readBundled(QStringLiteral("videos")));
     m_tvChannels->setItems(readBundled(QStringLiteral("tvChannels")));
     m_radioChannels->setItems(readBundled(QStringLiteral("radioChannels")));
@@ -308,6 +310,16 @@ QVariantMap ContentClient::articleById(const QString &id) const
         const QVariantMap article = item.toMap();
         if (article.value(QStringLiteral("id")).toString() == id)
             return article;
+    }
+    return {};
+}
+
+QVariantMap ContentClient::readingById(const QString &id) const
+{
+    for (int i = 0; i < m_readings->count(); ++i) {
+        const QVariantMap item = m_readings->get(i);
+        if (item.value(QStringLiteral("id")).toString() == id)
+            return item;
     }
     return {};
 }

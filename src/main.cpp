@@ -4,6 +4,8 @@
 #include "contentclient.h"
 #include "imageprovider.h"
 #include "logger.h"
+#include "platformbridge.h"
+#include "speech.h"
 #include "theme.h"
 #include "traycontroller.h"
 #include "translator.h"
@@ -19,6 +21,9 @@
 #include <QQmlApplicationEngine>
 #include <QQmlContext>
 #include <QTimer>
+
+#include <functional>
+#include <memory>
 
 int main(int argc, char *argv[])
 {
@@ -36,6 +41,8 @@ int main(int argc, char *argv[])
     QString initialWord;
     QString initialPopup;
     QString initialPlay;
+    QString initialReading;
+    int initialWatchTab = -1;
     bool autoTranslate = false;
     bool checkUpdate = false;
     QString updateManifest;
@@ -54,6 +61,10 @@ int main(int argc, char *argv[])
             initialPopup = QString::fromLocal8Bit(argv[++i]);
         else if (arg == QStringLiteral("--play") && i + 1 < argc)
             initialPlay = QString::fromLocal8Bit(argv[++i]);
+        else if (arg == QStringLiteral("--reading") && i + 1 < argc)
+            initialReading = QString::fromLocal8Bit(argv[++i]);
+        else if (arg == QStringLiteral("--watch") && i + 1 < argc)
+            initialWatchTab = QString::fromLocal8Bit(argv[++i]).toInt();
         else if (arg == QStringLiteral("--autotranslate"))
             autoTranslate = true;
         else if (arg == QStringLiteral("--check-update"))
@@ -82,6 +93,9 @@ int main(int argc, char *argv[])
 
     Translator translator(&settings);
     TrayController *tray = TrayController::instance();
+    PlatformBridge *platform = PlatformBridge::instance();
+    platform->install();
+    Speech speech;
 
     // 在线升级：只读 GitHub 上的版本清单，不上报任何信息。延迟几秒再查，
     // 别跟首页数据抢同一波网络；查不到不弹窗，结论留在设置页。
@@ -113,6 +127,8 @@ int main(int argc, char *argv[])
     context->setContextProperty(QStringLiteral("Tray"), tray);
     context->setContextProperty(QStringLiteral("Log"), Logger::instance());
     context->setContextProperty(QStringLiteral("Updater"), updater);
+    context->setContextProperty(QStringLiteral("Platform"), platform);
+    context->setContextProperty(QStringLiteral("Speech"), &speech);
     context->setContextProperty(QStringLiteral("AppVersion"), QStringLiteral(FURUI_FRENCH_VERSION));
 
     QObject::connect(&settings, &AppSettings::themeModeChanged, &theme, [&theme, &settings] {
@@ -121,16 +137,41 @@ int main(int argc, char *argv[])
     QObject::connect(&settings, &AppSettings::fontScaleChanged, &theme, [&theme, &settings] {
         theme.setUiScale(settings.fontScale());
     });
+    // 状态栏/导航栏图标明暗跟随主题（Android；桌面是空实现）
+    QObject::connect(&theme, &Theme::paletteChanged, platform,
+                     [platform, &theme] { platform->setLightSystemBars(!theme.isDark()); });
 
     engine.load(QUrl(QStringLiteral("qrc:/qml/Main.qml")));
     if (engine.rootObjects().isEmpty())
         return -1;
+
+    // Java 侧 Activity 此时已就绪，按当前主题设置系统栏图标明暗
+    platform->setLightSystemBars(!theme.isDark());
 
     QObject *root = engine.rootObjects().first();
     auto *window = qobject_cast<QQuickWindow *>(root);
 
     if (!initialTab.isEmpty())
         root->setProperty("currentTab", initialTab);
+    if (initialWatchTab >= 0)
+        root->setProperty("watchTab", initialWatchTab);
+    if (!initialReading.isEmpty()) {
+        // 阅读内容随 core.qrc 一起加载，但 RSS 之后还会补条目；这里做几次重试，
+        // 保证 --screenshot 时阅读器能稳定打开指定文章。
+        auto attempt = std::make_shared<int>(0);
+        auto openReadingById = std::make_shared<std::function<void()>>();
+        *openReadingById = [root, &content, initialReading, attempt, openReadingById]() {
+            const QVariantMap reading = content.readingById(initialReading);
+            if (!reading.isEmpty()) {
+                QMetaObject::invokeMethod(root, "openReading",
+                                          Q_ARG(QVariant, QVariant::fromValue(reading)));
+                return;
+            }
+            if (++(*attempt) < 8)
+                QTimer::singleShot(300, qApp, [openReadingById] { (*openReadingById)(); });
+        };
+        (*openReadingById)();
+    }
     if (!initialArticle.isEmpty()) {
         const auto openArticleById = [root, &content, initialArticle, autoTranslate]() {
             const QVariantMap article = content.articleById(initialArticle);

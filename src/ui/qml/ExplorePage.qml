@@ -49,13 +49,13 @@ Item {
                         Content.search(text.trim())
                     }
                 }
-                Glyph {
+                Icon {
                     anchors.right: parent.right
                     anchors.rightMargin: Theme.spaceLg
                     anchors.verticalCenter: parent.verticalCenter
                     name: "search"
                     color: Theme.text
-                    font.pixelSize: Theme.px(20)
+                    size: Theme.px(20)
                 }
             }
 

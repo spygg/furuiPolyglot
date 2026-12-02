@@ -64,11 +64,11 @@ Item {
                                 height: Theme.px(42)
                                 radius: Theme.px(21)
                                 color: "#99D9291C"
-                                Glyph {
+                                Icon {
                                     anchors.centerIn: parent
                                     name: "play"
                                     color: "white"
-                                    font.pixelSize: Theme.px(16)
+                                    size: Theme.px(16)
                                 }
                             }
                             Rectangle {

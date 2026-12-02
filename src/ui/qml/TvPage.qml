@@ -121,11 +121,13 @@ Item {
                             height: Theme.px(34)
                             radius: Theme.px(17)
                             color: Theme.accent
-                            Glyph {
+                            // 整卡片的 MouseArea 在下面声明，z 更高才不会抢走播放按钮的点击
+                            z: 2
+                            Icon {
                                 anchors.centerIn: parent
                                 name: (model.id === win.mediaId && win.playing) ? "pause" : "play"
                                 color: "white"
-                                font.pixelSize: Theme.px(14)
+                                size: Theme.px(14)
                             }
                             MouseArea {
                                 anchors.fill: parent

@@ -39,14 +39,14 @@ Rectangle {
         anchors.right: parent.right
         height: Theme.px(64)
 
-        Glyph {
+        Icon {
             id: backGlyph
             anchors.left: parent.left
             anchors.leftMargin: Theme.spaceMd
             anchors.verticalCenter: parent.verticalCenter
             name: "back"
             color: "white"
-            font.pixelSize: Theme.px(26)
+            size: Theme.px(26)
             MouseArea { anchors.fill: parent; onClicked: root.closeRequested() }
         }
         Text {
@@ -142,11 +142,11 @@ Rectangle {
                 height: Theme.px(78)
                 radius: Theme.px(39)
                 color: Theme.accent
-                Glyph {
+                Icon {
                     anchors.centerIn: parent
                     name: root.playing ? "pause" : "play"
                     color: "white"
-                    font.pixelSize: Theme.px(30)
+                    size: Theme.px(30)
                 }
                 MouseArea { anchors.fill: parent; onClicked: root.playPauseRequested() }
             }
@@ -157,11 +157,11 @@ Rectangle {
                 radius: Theme.px(29)
                 anchors.verticalCenter: parent.verticalCenter
                 color: "#33FFFFFF"
-                Glyph {
+                Icon {
                     anchors.centerIn: parent
                     name: "stop"
                     color: "white"
-                    font.pixelSize: Theme.px(20)
+                    size: Theme.px(20)
                 }
                 MouseArea { anchors.fill: parent; onClicked: root.stopRequested() }
             }
@@ -171,11 +171,11 @@ Rectangle {
             anchors.horizontalCenter: parent.horizontalCenter
             spacing: Theme.px(12)
 
-            Glyph {
+            Icon {
                 anchors.verticalCenter: parent.verticalCenter
                 name: "volume"
                 color: "#AAFFFFFF"
-                font.pixelSize: Theme.px(18)
+                size: Theme.px(18)
             }
             Slider {
                 id: volumeSlider

@@ -38,10 +38,10 @@ Rectangle {
             anchors.rightMargin: Theme.spaceMd
             spacing: Theme.spaceSm
 
-            Glyph {
+            Icon {
                 name: "close"
                 color: "white"
-                font.pixelSize: Theme.px(18)
+                size: Theme.px(18)
                 MouseArea { anchors.fill: parent; onClicked: bar.stopClicked() }
             }
 
@@ -160,10 +160,10 @@ Rectangle {
                 Layout.fillWidth: true
                 spacing: Theme.spaceSm
 
-                Glyph {
+                Icon {
                     name: bar.playing ? "pause" : "play"
                     color: "white"
-                    font.pixelSize: Theme.px(20)
+                    size: Theme.px(20)
                     MouseArea { anchors.fill: parent; onClicked: bar.togglePlay() }
                 }
 
@@ -185,10 +185,10 @@ Rectangle {
 
                 Item { Layout.fillWidth: !bar.isLive }
 
-                Glyph {
+                Icon {
                     name: "volume"
                     color: "white"
-                    font.pixelSize: Theme.px(16)
+                    size: Theme.px(16)
                 }
                 Slider {
                     id: volumeSlider
@@ -217,10 +217,10 @@ Rectangle {
                     }
                 }
 
-                Glyph {
+                Icon {
                     name: win.videoFullscreen ? "restore" : "fullscreen"
                     color: "white"
-                    font.pixelSize: Theme.px(16)
+                    size: Theme.px(16)
                     MouseArea { anchors.fill: parent; onClicked: bar.fullscreenClicked() }
                 }
             }

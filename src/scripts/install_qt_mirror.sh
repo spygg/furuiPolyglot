@@ -200,6 +200,9 @@ for c in $(echo "$COMPONENTS" | tr ',' ' '); do
             group="$MIRROR/all_os/android/qt6_$NO_DOTS/qt6_${NO_DOTS}_arm64_v8a"
             install_group "$group" "qt.qt6.$NO_DOTS.addons.qtmultimedia.android_arm64_v8a" \
                 "$OUTDIR/$VERSION/android_arm64_v8a"
+            # qtspeech 提供 Qt6::TextToSpeech（单词/句子朗读，走系统 TTS，离线即时）
+            install_group "$group" "qt.qt6.$NO_DOTS.addons.qtspeech.android_arm64_v8a" \
+                "$OUTDIR/$VERSION/android_arm64_v8a"
             find "$OUTDIR/$VERSION/android_arm64_v8a" -name 'Qt6MultimediaConfig.cmake' | grep -q . \
                 || { die "未找到 Qt6MultimediaConfig.cmake"; }
             ;;
@@ -233,6 +236,8 @@ for c in $(echo "$COMPONENTS" | tr ',' ' '); do
             # 才在 CI 上第一次暴露问题。
             install_group "$group" "qt.qt6.$NO_DOTS.addons.qtshadertools.win64_mingw" \
                 "$OUTDIR/$VERSION/mingw_64"
+            install_group "$group" "qt.qt6.$NO_DOTS.addons.qtspeech.win64_mingw" \
+                "$OUTDIR/$VERSION/mingw_64"
             [ -f "$OUTDIR/$VERSION/mingw_64/bin/windeployqt.exe" ] \
                 || { die "未找到 windeployqt.exe，Windows kit 不完整"; }
             find "$OUTDIR/$VERSION/mingw_64" -name 'Qt6MultimediaConfig.cmake' | grep -q . \
@@ -249,6 +254,8 @@ for c in $(echo "$COMPONENTS" | tr ',' ' '); do
             # 缺 qtshadertools 会告警；基础包不含它，显式补上。
             install_group "$group" "qt.qt6.$NO_DOTS.addons.qtshadertools.linux_gcc_64" \
                 "$OUTDIR/$VERSION/gcc_64"
+            install_group "$group" "qt.qt6.$NO_DOTS.addons.qtspeech.linux_gcc_64" \
+                "$OUTDIR/$VERSION/gcc_64"
             [ -x "$OUTDIR/$VERSION/gcc_64/bin/qmake" ] \
                 || { die "未找到 qmake，Linux kit 安装不完整"; }
             ;;
@@ -260,6 +267,8 @@ for c in $(echo "$COMPONENTS" | tr ',' ' '); do
             install_group "$group" "qt.qt6.$NO_DOTS.addons.qtmultimedia.clang_64" \
                 "$OUTDIR/$VERSION/macos"
             install_group "$group" "qt.qt6.$NO_DOTS.addons.qtshadertools.clang_64" \
+                "$OUTDIR/$VERSION/macos"
+            install_group "$group" "qt.qt6.$NO_DOTS.addons.qtspeech.clang_64" \
                 "$OUTDIR/$VERSION/macos"
             [ -x "$OUTDIR/$VERSION/macos/bin/macdeployqt" ] \
                 || { die "未找到 macdeployqt，macOS kit 安装不完整"; }

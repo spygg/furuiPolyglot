@@ -2,7 +2,12 @@
 build*/
 bin-android/
 bin_android/
+bin_windows/
+bin_linux/
+bin_macos/
+dist/
 *.apk
+*.AppImage
 
 # ---- logs / scratch ----
 *.log
@@ -17,6 +22,9 @@ CMakeLists.txt.user*
 .vscode/
 .idea/
 .DS_Store
+
+# ---- local workspace data (memory, scratch) ----
+.workbuddy/
 
 # ---- gradle (generated inside build dirs, but keep it safe) ----
 .gradle/
