@@ -19,6 +19,8 @@ AppSettings::AppSettings(QObject *parent)
     m_showPhonetic = m_settings.value(QStringLiteral("learn/showPhonetic"), true).toBool();
     m_volume = m_settings.value(QStringLiteral("player/volume"), 0.8).toDouble();
     m_lastTab = m_settings.value(QStringLiteral("ui/lastTab"), QStringLiteral("home")).toString();
+    m_autoCheckUpdate = m_settings.value(QStringLiteral("update/autoCheck"), true).toBool();
+    m_lastCheckAt = m_settings.value(QStringLiteral("update/lastCheckAt")).toString();
 
     const QByteArray vocabJson = m_settings.value(QStringLiteral("learn/vocabulary")).toByteArray();
     const QJsonDocument doc = QJsonDocument::fromJson(vocabJson);
@@ -118,6 +120,24 @@ void AppSettings::setLastTab(const QString &tab)
     m_lastTab = tab;
     m_settings.setValue(QStringLiteral("ui/lastTab"), tab);
     emit lastTabChanged();
+}
+
+void AppSettings::setAutoCheckUpdate(bool on)
+{
+    if (m_autoCheckUpdate == on)
+        return;
+    m_autoCheckUpdate = on;
+    m_settings.setValue(QStringLiteral("update/autoCheck"), on);
+    emit autoCheckUpdateChanged();
+}
+
+void AppSettings::setLastCheckAt(const QString &iso)
+{
+    if (m_lastCheckAt == iso)
+        return;
+    m_lastCheckAt = iso;
+    m_settings.setValue(QStringLiteral("update/lastCheckAt"), iso);
+    emit lastCheckAtChanged();
 }
 
 QVariantList AppSettings::vocabulary() const

@@ -55,11 +55,26 @@ jobs:
             exit 1
           fi
 
-          # 发版两处版本必须一致：tag / version.h（APK versionName 的唯一事实来源）。
-          # release.yml 的 manifest job 会再校验一次，这里提前拦掉更容易定位。
+          # 发版三处版本必须一致：tag / version.h（APK versionName 的唯一事实来源）/
+          # version.json（客户端在线升级清单）。release.yml 的 manifest job 会再校验
+          # 一次，这里提前拦掉更容易定位。
           h=$(sed -n 's/^#define FURUI_FRENCH_VERSION "\([0-9][0-9.]*\)".*/\1/p' src/core/version.h | head -n 1)
-          echo "input=$v  version.h=$h"
+          m=$(python3 -c "import json;print(json.load(open('src/version.json'))['version'])")
+          echo "input=$v  version.h=$h  version.json=$m"
           [ "$h" = "$v" ] || { echo "::error::src/core/version.h 是 $h，不是 $v"; exit 1; }
+          [ "$m" = "$v" ] || { echo "::error::src/version.json 是 $m，不是 $v"; exit 1; }
+
+          python3 - <<'PY'
+          import json
+          d = json.load(open('src/version.json'))
+          need = {'windows', 'android', 'linux', 'macos'}
+          missing = need - set(d.get('downloads') or {})
+          if missing:
+              raise SystemExit('::error::src/version.json 缺少平台直链: %s' % ', '.join(sorted(missing)))
+          if not d.get('desc', '').strip():
+              raise SystemExit('::error::src/version.json 的 desc 为空，客户端升级说明会显示占位文案')
+          print('version.json ok, downloads =', ', '.join(sorted(d['downloads'])))
+          PY
 
       - name: Check tag availability
         run: |

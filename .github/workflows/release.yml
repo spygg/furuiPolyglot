@@ -63,6 +63,28 @@ jobs:
             echo "artifact-only run，跳过 tag / version.h 一致性校验"
           fi
 
+      - name: Check version.json
+        run: |
+          v=$(sed -n 's/^#define FURUI_FRENCH_VERSION "\([0-9][0-9.]*\)".*/\1/p' src/core/version.h | head -n 1)
+          m=$(python3 -c "import json;print(json.load(open('src/version.json'))['version'])")
+          echo "version.json=$m"
+          if [ "$m" != "$v" ]; then
+            echo "::error::src/version.json ($m) 与 version.h ($v) 不一致"
+            exit 1
+          fi
+          python3 - <<'PY'
+          import json
+          d = json.load(open('src/version.json'))
+          dl = d.get('downloads') or {}
+          need = {'windows', 'android', 'linux', 'macos'}
+          missing = need - set(dl)
+          if missing:
+              raise SystemExit('::error::src/version.json 缺少平台直链: %s' % ', '.join(sorted(missing)))
+          if not d.get('desc', '').strip():
+              raise SystemExit('::error::src/version.json 的 desc 为空，客户端会显示占位文案')
+          print('version.json ok, downloads =', ', '.join(sorted(dl)))
+          PY
+
   build:
     name: ${{ matrix.name }}
     runs-on: ${{ matrix.os }}

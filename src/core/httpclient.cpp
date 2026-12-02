@@ -6,6 +6,7 @@
 #include <QJsonDocument>
 #include <QSslSocket>
 #include <QTcpSocket>
+#include <QThread>
 #include <QTimer>
 #include <QUrl>
 
@@ -63,12 +64,21 @@ int statusOf(const QByteArray &headerBlock)
 
 } // namespace
 
-// One in-flight HTTP exchange: DNS -> socket -> request -> response.  Lives
-// until the callback fires (or a redirect re-issues the request).  Jobs are
-// self-contained and parentless: they run on whichever thread issued the
-// request (GUI thread or QQuickPixmapReader for image fetches), whose event
-// loop drives the socket signals for the whole exchange.
-class HttpJob : public QObject
+// One in-flight HTTP exchange: DNS -> socket -> request -> response.  The job
+// is created on and lives its whole life (socket, timeout, destruction) on
+// HttpClient's network thread.
+//
+// Android (Qt 6.11 / Android 14 实测)：abort 或析构任何状态的 socket 都会
+// 永久破坏所在线程事件分发器的唤醒机制——定时器照常触发，posted 事件从此
+// 全部静默丢失（卡死的 TLS 握手 socket 表现最明显）。因此本类立下两条
+// 铁律：socket 永不 abort、永不销毁——终态一律断开信号、脱离对象树后
+// 孤儿化（每个 socket 数 KB，换分发器存活）；超时走 QTimer singleShot
+// （定时器路径对此免疫），不走 posted 投递。
+//
+// 生命周期：作业自持有 shared_ptr（m_self），终态时把自持所有权队列化回
+// 本线程释放；释放事件析构发生在事件处理帧之外，绝不在 socket 信号或
+// 定时器回调的调用栈内销毁自身。
+class HttpJob : public QObject, public std::enable_shared_from_this<HttpJob>
 {
 public:
     HttpJob(HttpClient *client, const QString &method, const QString &urlStr,
@@ -80,20 +90,14 @@ public:
           m_callback(std::move(callback)), m_timeoutMs(timeoutMs),
           m_redirects(redirects)
     {
-        m_timer = new QTimer(this);
-        m_timer->setSingleShot(true);
-        if (timeoutMs > 0) {
-            m_timer->setInterval(timeoutMs);
-            connect(m_timer, &QTimer::timeout, this, [this] {
-                fail(QStringLiteral("请求超时"));
-            });
-            m_timer->start();
-        }
-
+        if (m_timeoutMs > 0)
+            QTimer::singleShot(m_timeoutMs, this, [this] { timeout(); });
         QHostInfo::lookupHost(m_url.host(), this, [this](const QHostInfo &info) {
             if (m_done)
                 return;
             if (info.error() != QHostInfo::NoError || info.addresses().isEmpty()) {
+                qWarning().noquote() << QStringLiteral("[http] DNS 失败 %1: %2")
+                                            .arg(m_url.host(), info.errorString());
                 fail(QStringLiteral("DNS 解析失败: %1").arg(m_url.host()));
                 return;
             }
@@ -106,8 +110,22 @@ public:
             }
             if (address.isEmpty())
                 address = info.addresses().first().toString();
+            qInfo().noquote() << QStringLiteral("[http] %1 -> %2 (%3 条记录)")
+                                     .arg(m_url.host(), address)
+                                     .arg(info.addresses().size());
             openSocket(address);
         });
+    }
+
+    void timeout()
+    {
+        fail(QStringLiteral("请求超时"));
+    }
+
+    // beginJob 在网络线程创建完 shared_ptr 后调用，交接自持所有权
+    void arm()
+    {
+        m_self = shared_from_this();
     }
 
 private:
@@ -141,6 +159,9 @@ private:
 
         m_socket->connectToHost(address,
                                 m_url.port(secure ? 443 : 80));
+        qInfo().noquote() << QStringLiteral("[http] 连接 %1:%2 (%3)")
+                                 .arg(address, QString::number(m_url.port(secure ? 443 : 80)),
+                                      secure ? QStringLiteral("tls") : QStringLiteral("tcp"));
         if (secure)
             connect(m_socket, &QAbstractSocket::connected, this, [this] {
                 qobject_cast<QSslSocket *>(m_socket)->startClientEncryption();
@@ -183,11 +204,36 @@ private:
         return ":" + QByteArray::number(port);
     }
 
+    void detachSocket()
+    {
+        if (!m_socket)
+            return;
+        QObject::disconnect(m_socket, nullptr, this, nullptr);
+        m_socket->setParent(nullptr);
+        m_socket = nullptr;
+    }
+
+    void release()
+    {
+        // 自持所有权队列化回本线程：事件处理帧之外析构（functor 随事件
+        // 对象在 event() 返回后销毁），绝不在 socket 信号或定时器回调栈内
+        // delete this。投递若因分发器异常丢失，仅泄漏一个孤儿作业，无害
+        QMetaObject::invokeMethod(this, [keep = std::move(m_self)] {},
+                                  Qt::QueuedConnection);
+    }
+
+    // 回调契约：上层对象都在 GUI 线程，封送回 GUI 线程执行
+    void deliverCallback(const HttpClient::Reply &reply)
+    {
+        HttpClient *client = m_client;
+        auto cb = std::move(m_callback);
+        QMetaObject::invokeMethod(client,
+                                  [cb = std::move(cb), r = reply]() mutable { cb(r); },
+                                  Qt::QueuedConnection);
+    }
+
     void parseResponse()
     {
-        m_done = true;
-        m_timer->stop();
-
         QByteArray head;
         QByteArray payload;
         int status = 0;
@@ -225,7 +271,7 @@ private:
                 if (target.isValid() && !target.host().isEmpty() && safe) {
                     m_client->start(m_method, target.toString(), m_body, m_headers,
                                     m_callback, m_timeoutMs, m_redirects + 1);
-                    deleteLater();
+                    finish();
                     return;
                 }
             }
@@ -234,28 +280,48 @@ private:
         HttpClient::Reply reply;
         reply.status = code;
         reply.body = payload;
+        const QList<QByteArray> headerLines = head.split('\n');
+        for (int i = 1; i < headerLines.size(); ++i) {
+            const int colon = headerLines.at(i).indexOf(':');
+            if (colon <= 0)
+                continue;
+            reply.headers.insert(
+                QString::fromLatin1(headerLines.at(i).left(colon).trimmed()).toLower(),
+                QString::fromLatin1(headerLines.at(i).mid(colon + 1).trimmed()));
+        }
         const QJsonDocument doc = QJsonDocument::fromJson(reply.body);
         if (doc.isObject())
             reply.json = doc.object();
+        conclude(reply);
+    }
+
+    // 终态收尾：置位完成标记、孤儿化 socket、释放自持所有权。m_done 必须在
+    // 这里置位（而非函数入口），否则 fail() 的防重入检查会静默吞掉回调
+    void finish()
+    {
+        m_done = true;
+        detachSocket();
+        release();
+    }
+
+    void conclude(const HttpClient::Reply &reply)
+    {
+        m_done = true;
+        detachSocket();
         if (m_callback)
-            m_callback(reply);
-        deleteLater();
+            deliverCallback(reply);
+        release();
     }
 
     void fail(const QString &message)
     {
         if (m_done)
             return;
-        m_done = true;
-        m_timer->stop();
-        if (m_socket)
-            m_socket->abort();
+        qWarning().noquote() << QStringLiteral("[http] 失败 %1: %2").arg(m_url.toString(), message);
         HttpClient::Reply reply;
         reply.error = message;
         emit m_client->errorOccurred(message);
-        if (m_callback)
-            m_callback(reply);
-        deleteLater();
+        conclude(reply);
     }
 
     HttpClient *m_client;
@@ -266,26 +332,62 @@ private:
     HttpClient::Callback m_callback;
     int m_timeoutMs = 0;
     int m_redirects = 0;
-    QTimer *m_timer = nullptr;
     QAbstractSocket *m_socket = nullptr;
     QByteArray m_buffer;
     bool m_done = false;
+    std::shared_ptr<HttpJob> m_self;
 };
 
 HttpClient::HttpClient(QObject *parent)
     : QObject(parent)
 {
+    // 常驻网络线程承载全部 HTTP 交换（socket 铁律见 HttpJob 类注释：任何
+    // 线程碰 socket 的 abort/析构都会永久破坏事件分发器）。单例故意泄漏：
+    // 网络线程、worker 与进程同生命周期，避免退出时与静态析构竞争
+    m_netThread = new QThread;
+    // worker 不能设父对象：父对象亲和 GUI 线程时跨线程父子非法
+    m_netWorker = new QObject;
+    m_netWorker->moveToThread(m_netThread);
+    m_netThread->start();
 }
 
 HttpClient *HttpClient::instance()
 {
-    static HttpClient self;
-    return &self;
+    static HttpClient *self = new HttpClient;
+    return self;
 }
+
+HttpClient::~HttpClient() = default;
 
 QString HttpClient::urlEncode(const QString &text)
 {
     return QString::fromLatin1(QUrl::toPercentEncoding(text));
+}
+
+void HttpClient::start(const QString &method, const QString &url,
+                       const QByteArray &body,
+                       const QList<QPair<QByteArray, QByteArray>> &headers,
+                       Callback callback, int timeoutMs, int redirects)
+{
+    // 作业必须诞生在网络线程（见 HttpJob 类注释），创建排队到该线程执行；
+    // 捕获按值拷贝，调用方作用域结束时实参仍有效
+    QMetaObject::invokeMethod(m_netWorker,
+                              [this, method, url, body, headers,
+                               callback = std::move(callback), timeoutMs, redirects]() mutable {
+                                  beginJob(std::move(callback), method, url, body,
+                                           headers, timeoutMs, redirects);
+                              },
+                              Qt::QueuedConnection);
+}
+
+void HttpClient::beginJob(Callback callback, const QString &method, const QString &url,
+                          const QByteArray &body,
+                          const QList<QPair<QByteArray, QByteArray>> &headers,
+                          int timeoutMs, int redirects)
+{
+    auto job = std::make_shared<HttpJob>(this, method, url, body, headers,
+                                         std::move(callback), timeoutMs, redirects);
+    job->arm();
 }
 
 void HttpClient::request(const QString &method, const QString &url,
@@ -294,15 +396,6 @@ void HttpClient::request(const QString &method, const QString &url,
                          Callback callback, int timeoutMs)
 {
     start(method, url, body, headers, std::move(callback), timeoutMs, 0);
-}
-
-void HttpClient::start(const QString &method, const QString &url,
-                       const QByteArray &body,
-                       const QList<QPair<QByteArray, QByteArray>> &headers,
-                       Callback callback, int timeoutMs, int redirects)
-{
-    new HttpJob(this, method, url, body, headers, std::move(callback), timeoutMs,
-                redirects);
 }
 
 void HttpClient::get(const QString &url, Callback callback, int timeoutMs)

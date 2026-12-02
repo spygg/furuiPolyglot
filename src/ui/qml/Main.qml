@@ -14,7 +14,7 @@ ApplicationWindow {
     height: 780
     minimumWidth: isAndroid ? 0 : 860
     minimumHeight: isAndroid ? 0 : 600
-    title: "FuruiFrench · 法语学习"
+    title: "福瑞法语 · 法语学习"
     color: Theme.bg
 
     property string currentTab: Settings.lastTab || "home"

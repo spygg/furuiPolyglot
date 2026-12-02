@@ -6,6 +6,35 @@ Item {
     id: page
     signal backRequested()
 
+    // 更新说明默认折 7 行，长说明点「展开全部」再看
+    property bool changelogExpanded: false
+    // 安装/复制目录这类结果提示，显示在更新卡片底部，不用弹窗打断
+    property string updateNotice: ""
+
+    function formatTime(iso) {
+        if (!iso)
+            return ""
+        var d = new Date(iso)
+        return isNaN(d.getTime()) ? iso : Qt.formatDateTime(d, "yyyy-MM-dd hh:mm")
+    }
+
+    Connections {
+        target: Updater
+
+        function onNotice(text) {
+            page.updateNotice = text
+        }
+        function onDownloadFailed(error) {
+            page.updateNotice = error
+        }
+        function onCheckFinished(hasUpdate, message) {
+            // 有更新时下面会展开说明，这里不用再重复一句
+            page.updateNotice = ""
+            if (hasUpdate)
+                page.changelogExpanded = false
+        }
+    }
+
     Rectangle {
         anchors.fill: parent
         color: Theme.bg
@@ -263,9 +292,502 @@ Item {
                 }
             }
 
+            // Update -------------------------------------------------------
+            Text {
+                text: "更新"
+                color: Theme.accent
+                font.pixelSize: Theme.fontSm
+                font.bold: true
+            }
+
+            Rectangle {
+                id: updateCard
+                width: parent.width
+                radius: Theme.radiusMd
+                color: Theme.card
+                border.width: 1
+                border.color: Theme.line
+                height: updateColumn.height + Theme.px(28)
+
+                // 「已是最新」和「拉不到清单」必须分得开，否则断网时也会写「已是最新版本」
+                readonly property string stage: Updater.stage
+                readonly property string statusText: {
+                    if (Updater.checking)
+                        return "正在检查更新…"
+                    if (stage === "probing")
+                        return "正在选择下载线路…"
+                    if (stage === "downloading")
+                        return Updater.progress >= 0
+                               ? "正在下载更新 %1%".arg(Updater.progress)
+                               : "正在下载更新…"
+                    // 第二段：下载已落盘，正在和 GitHub 官方 digest 比对
+                    if (stage === "verifying")
+                        return Updater.verifyProgress >= 0
+                               ? "正在校验更新包 %1%".arg(Updater.verifyProgress)
+                               : "正在校验更新包…"
+                    if (stage === "ready")
+                        return "校验通过，正在调用系统安装…"
+                    if (stage === "failed" && Updater.lastResult.length > 0)
+                        return Updater.lastResult
+                    if (Updater.downloadedPath.length > 0)
+                        return "更新包已下载，点「安装更新」继续"
+                    if (Updater.hasUpdate)
+                        return "发现新版本 v" + Updater.remoteVersion
+                    return Updater.lastResult.length > 0 ? Updater.lastResult : "尚未检查"
+                }
+
+                // 字节数转人类可读（下载段右侧显示「31.7 MB / 31.7 MB」）
+                function fmtSize(n) {
+                    if (!n || n <= 0) return "—"
+                    if (n >= 1048576) return (n / 1048576).toFixed(1) + " MB"
+                    if (n >= 1024) return (n / 1024).toFixed(0) + " KB"
+                    return n + " B"
+                }
+
+                Column {
+                    id: updateColumn
+                    anchors.left: parent.left
+                    anchors.right: parent.right
+                    anchors.top: parent.top
+                    anchors.margins: Theme.px(14)
+                    spacing: Theme.px(12)
+
+                    Item {
+                        width: parent.width
+                        height: Math.max(updLabels.height, checkBtn.height)
+
+                        Column {
+                            id: updLabels
+                            anchors.left: parent.left
+                            anchors.verticalCenter: parent.verticalCenter
+                            width: parent.width - Theme.px(104)
+                            spacing: Theme.px(3)
+
+                            Text {
+                                text: "福瑞法语 v" + AppVersion
+                                color: Theme.text
+                                font.pixelSize: Theme.fontSm
+                                font.bold: true
+                            }
+                            Text {
+                                width: parent.width
+                                text: updateCard.statusText
+                                color: Updater.hasUpdate ? Theme.accent
+                                                         : (Updater.checking || Updater.downloading
+                                                            ? Theme.text : Theme.faintText)
+                                font.pixelSize: Theme.fontXs
+                                wrapMode: Text.Wrap
+                            }
+                        }
+
+                        Rectangle {
+                            id: checkBtn
+                            width: Theme.px(88)
+                            height: Theme.px(32)
+                            radius: height / 2
+                            anchors.right: parent.right
+                            anchors.verticalCenter: parent.verticalCenter
+                            enabled: !Updater.checking && !Updater.downloading
+                            opacity: enabled ? 1 : 0.45
+                            color: Theme.cardAlt
+                            border.width: 1
+                            border.color: Theme.line
+
+                            Text {
+                                anchors.centerIn: parent
+                                text: Updater.checking ? "检查中…" : "检查更新"
+                                color: Theme.text
+                                font.pixelSize: Theme.fontXs
+                            }
+
+                            MouseArea {
+                                anchors.fill: parent
+                                enabled: parent.enabled
+                                onClicked: Updater.checkForUpdates()
+                            }
+                        }
+                    }
+
+                    Item {
+                        width: parent.width
+                        height: Math.max(autoUpdLabels.height, autoUpdSwitch.height)
+
+                        Column {
+                            id: autoUpdLabels
+                            anchors.left: parent.left
+                            anchors.verticalCenter: parent.verticalCenter
+                            width: parent.width - Theme.px(70)
+                            spacing: Theme.px(3)
+
+                            Text {
+                                text: "启动时自动检查"
+                                color: Theme.text
+                                font.pixelSize: Theme.fontSm
+                            }
+                            Text {
+                                width: parent.width
+                                text: "只读取 GitHub 上的版本清单，不上报任何信息；有更新也不弹窗打扰"
+                                color: Theme.faintText
+                                font.pixelSize: Theme.fontXs
+                                wrapMode: Text.Wrap
+                            }
+                        }
+
+                        Rectangle {
+                            id: autoUpdSwitch
+                            anchors.right: parent.right
+                            anchors.verticalCenter: parent.verticalCenter
+                            width: Theme.px(44)
+                            height: Theme.px(24)
+                            radius: Theme.px(12)
+                            color: Settings.autoCheckUpdate ? Theme.accent : Theme.cardAlt
+
+                            Rectangle {
+                                width: Theme.px(20)
+                                height: Theme.px(20)
+                                radius: Theme.px(10)
+                                color: "white"
+                                x: Settings.autoCheckUpdate
+                                   ? parent.width - width - Theme.px(2) : Theme.px(2)
+                                anchors.verticalCenter: parent.verticalCenter
+                                Behavior on x { NumberAnimation { duration: 140 } }
+                            }
+
+                            MouseArea {
+                                anchors.fill: parent
+                                onClicked: Settings.autoCheckUpdate = !Settings.autoCheckUpdate
+                            }
+                        }
+                    }
+
+                    Text {
+                        width: parent.width
+                        visible: Settings.lastCheckAt.length > 0
+                        text: "上次检查：" + page.formatTime(Settings.lastCheckAt)
+                              + " · " + Updater.platformName
+                        color: Theme.faintText
+                        font.pixelSize: Theme.fontXs
+                        wrapMode: Text.Wrap
+                    }
+
+                    // 有新版本 / 已下载时才展开下面这块
+                    Column {
+                        width: parent.width
+                        spacing: Theme.px(10)
+                        visible: Updater.hasUpdate || Updater.downloadedPath.length > 0
+
+                        Rectangle {
+                            width: parent.width
+                            height: 1
+                            color: Theme.line
+                        }
+
+                        Text {
+                            text: "更新说明"
+                            color: Theme.text
+                            font.pixelSize: Theme.fontSm
+                        }
+
+                        Text {
+                            id: changelogText
+                            width: parent.width
+                            text: Updater.changelog.length > 0 ? Updater.changelog
+                                                               : "该版本未提供说明"
+                            color: Theme.subText
+                            font.pixelSize: Theme.fontXs
+                            lineHeight: 1.5
+                            wrapMode: Text.Wrap
+                            elide: Text.ElideRight
+                            maximumLineCount: page.changelogExpanded ? 1000 : 7
+                        }
+
+                        Text {
+                            // maximumLineCount 会把 lineCount 限制在 7，判断截断要用 truncated
+                            visible: changelogText.truncated || page.changelogExpanded
+                            text: page.changelogExpanded ? "收起" : "展开全部"
+                            color: Theme.accent
+                            font.pixelSize: Theme.fontXs
+
+                            MouseArea {
+                                anchors.fill: parent
+                                anchors.margins: -Theme.px(6)
+                                onClicked: page.changelogExpanded = !page.changelogExpanded
+                            }
+                        }
+
+                        // 两段式进度：下载段 → 校验段。两段各有自己的轨道，
+                        // 一眼能看出卡在「下载」还是「校验」，而不是一根条走两遍让人以为重来。
+                        Column {
+                            width: parent.width
+                            spacing: Theme.px(6)
+                            visible: Updater.downloading || Updater.verifying
+                                     || Updater.downloadedPath.length > 0
+
+                            // —— 第一段：下载 ——
+                            Item {
+                                width: parent.width
+                                height: Theme.px(14)
+
+                                Text {
+                                    id: dlLabel
+                                    anchors.left: parent.left
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    width: Theme.px(28)
+                                    text: "下载"
+                                    color: Theme.subText
+                                    font.pixelSize: Theme.fontXs
+                                }
+
+                                Item {
+                                    anchors.left: dlLabel.right
+                                    anchors.right: dlPct.left
+                                    anchors.rightMargin: Theme.px(8)
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    height: Theme.px(6)
+
+                                    Rectangle {
+                                        anchors.fill: parent
+                                        radius: height / 2
+                                        color: Theme.cardAlt
+                                    }
+
+                                    Rectangle {
+                                        // 总大小未知（progress<0）时用一段固定宽度 + 半透明表示
+                                        // 「在动但不知道还剩多少」
+                                        width: Updater.progress < 0
+                                               ? (Updater.downloading ? parent.width * 0.35 : 0)
+                                               : parent.width
+                                                 * Math.min(100, Math.max(0, Updater.progress)) / 100
+                                        height: parent.height
+                                        radius: height / 2
+                                        color: Theme.accent
+                                        opacity: Updater.progress < 0 && Updater.downloading ? 0.4 : 1
+
+                                        Behavior on width {
+                                            NumberAnimation { duration: 180 }
+                                        }
+                                    }
+                                }
+
+                                Text {
+                                    id: dlPct
+                                    anchors.right: parent.right
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    width: Theme.px(88)
+                                    horizontalAlignment: Text.AlignRight
+                                    text: Updater.downloading
+                                          ? updateCard.fmtSize(Updater.downloadedBytes) + " / "
+                                            + updateCard.fmtSize(Updater.totalBytes)
+                                          : (Updater.downloadedPath.length > 0 ? "已完成" : "")
+                                    color: Theme.faintText
+                                    font.pixelSize: Theme.fontXs
+                                    elide: Text.ElideLeft
+                                }
+                            }
+
+                            // —— 第二段：校验（SHA-256 对照官方 digest）——
+                            Item {
+                                width: parent.width
+                                height: Theme.px(14)
+
+                                Text {
+                                    id: vfLabel
+                                    anchors.left: parent.left
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    width: Theme.px(28)
+                                    text: "校验"
+                                    color: Theme.subText
+                                    font.pixelSize: Theme.fontXs
+                                }
+
+                                Item {
+                                    anchors.left: vfLabel.right
+                                    anchors.right: vfPct.left
+                                    anchors.rightMargin: Theme.px(8)
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    height: Theme.px(6)
+
+                                    Rectangle {
+                                        anchors.fill: parent
+                                        radius: height / 2
+                                        color: Theme.cardAlt
+                                    }
+
+                                    Rectangle {
+                                        // 校验段的进度是「算到第几个字节」，不透明底、颜色稍浅，
+                                        // 与下载段的实心进度区分开
+                                        width: Updater.verifyProgress < 0
+                                               ? (Updater.verifying ? parent.width * 0.25 : 0)
+                                               : parent.width
+                                                 * Math.min(100, Math.max(0, Updater.verifyProgress)) / 100
+                                        height: parent.height
+                                        radius: height / 2
+                                        color: Theme.accent
+                                        opacity: Updater.verifyProgress < 0 && Updater.verifying ? 0.3 : 0.6
+
+                                        Behavior on width {
+                                            NumberAnimation { duration: 180 }
+                                        }
+                                    }
+                                }
+
+                                Text {
+                                    id: vfPct
+                                    anchors.right: parent.right
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    width: Theme.px(88)
+                                    horizontalAlignment: Text.AlignRight
+                                    text: Updater.verifying
+                                          ? (Updater.verifyProgress >= 0
+                                             ? Updater.verifyProgress + "%" : "校验中…")
+                                          : (Updater.downloadedPath.length > 0 ? "已通过" : "")
+                                    color: Theme.faintText
+                                    font.pixelSize: Theme.fontXs
+                                    elide: Text.ElideLeft
+                                }
+                            }
+                        }
+
+                        Row {
+                            spacing: Theme.px(8)
+
+                            Rectangle {
+                                id: actionBtn
+                                width: Theme.px(96)
+                                height: Theme.px(34)
+                                radius: height / 2
+                                // 校验中不给点：正在比对哈希，这时重新下载会把文件删掉，
+                                // 校验线程读到一半就没数据了
+                                color: Updater.verifying ? Theme.faintText : Theme.accent
+
+                                Text {
+                                    anchors.centerIn: parent
+                                    text: Updater.verifying ? "校验中…"
+                                          : Updater.downloadedPath.length > 0 ? "安装更新"
+                                          : (Updater.downloading || Updater.stage === "probing")
+                                            ? "重新下载"
+                                            : "下载更新"
+                                    color: "white"
+                                    font.pixelSize: Theme.fontSm
+                                }
+
+                                MouseArea {
+                                    anchors.fill: parent
+                                    // 下载中点主按钮＝重新下载（作废旧请求从头来）：
+                                    // 线路卡死或断网时用户必须能自救
+                                    enabled: !Updater.verifying
+                                             && (Updater.hasUpdate
+                                                 || Updater.downloadedPath.length > 0
+                                                 || Updater.downloading)
+                                    onClicked: {
+                                        if (Updater.downloadedPath.length > 0)
+                                            Updater.installUpdate()
+                                        else
+                                            Updater.downloadUpdate()
+                                    }
+                                }
+                            }
+
+                            Rectangle {
+                                width: Theme.px(64)
+                                height: Theme.px(34)
+                                radius: height / 2
+                                visible: Updater.downloading || Updater.verifying
+                                color: Theme.cardAlt
+                                border.width: 1
+                                border.color: Theme.line
+
+                                Text {
+                                    anchors.centerIn: parent
+                                    text: "取消"
+                                    color: Theme.subText
+                                    font.pixelSize: Theme.fontXs
+                                }
+
+                                MouseArea {
+                                    anchors.fill: parent
+                                    onClicked: Updater.cancelDownload()
+                                }
+                            }
+
+                            // 车机禁止应用内安装时的退路：把包复制到公共「下载」目录，
+                            // 再用系统文件管理器手动装（桌面版复制到系统下载目录）
+                            Rectangle {
+                                width: Theme.px(112)
+                                height: Theme.px(34)
+                                radius: height / 2
+                                visible: !Updater.downloading && !Updater.verifying
+                                         && Updater.downloadedPath.length > 0
+                                color: Theme.cardAlt
+                                border.width: 1
+                                border.color: Theme.line
+
+                                Text {
+                                    anchors.centerIn: parent
+                                    text: "复制到下载目录"
+                                    color: Theme.subText
+                                    font.pixelSize: Theme.fontXs
+                                }
+
+                                MouseArea {
+                                    anchors.fill: parent
+                                    onClicked: Updater.copyToDownloads()
+                                }
+                            }
+
+                            // 桌面端才有「打开所在目录」的意义（Android 私有目录进不去，
+                            // 上一步的复制已经解决了这个问题）
+                            Rectangle {
+                                width: Theme.px(96)
+                                height: Theme.px(34)
+                                radius: height / 2
+                                visible: Qt.platform.os !== "android"
+                                         && !Updater.downloading && !Updater.verifying
+                                         && Updater.downloadedPath.length > 0
+                                color: Theme.cardAlt
+                                border.width: 1
+                                border.color: Theme.line
+
+                                Text {
+                                    anchors.centerIn: parent
+                                    text: "打开所在目录"
+                                    color: Theme.subText
+                                    font.pixelSize: Theme.fontXs
+                                }
+
+                                MouseArea {
+                                    anchors.fill: parent
+                                    onClicked: Updater.openDownloadFolder()
+                                }
+                            }
+                        }
+
+                        // 复制结果：把实际文件名（系统可能加 (1)(2) 后缀）告诉用户，
+                        // 否则他去文件管理器里找不到同名文件
+                        Text {
+                            width: parent.width
+                            visible: Updater.copiedName.length > 0
+                            text: "已在「下载」目录：" + Updater.copiedName
+                            color: Theme.accent
+                            font.pixelSize: Theme.fontXs
+                            wrapMode: Text.WrapAnywhere
+                        }
+                    }
+
+                    Text {
+                        width: parent.width
+                        visible: page.updateNotice.length > 0
+                        text: page.updateNotice
+                        color: Theme.subText
+                        font.pixelSize: Theme.fontXs
+                        wrapMode: Text.WrapAnywhere
+                    }
+                }
+            }
+
             Text {
                 width: parent.width
-                text: "FuruiFrench v" + AppVersion + "  ·  参考 CGTN 界面设计"
+                text: "福瑞法语 v" + AppVersion + "  ·  参考 CGTN 界面设计"
                 color: Theme.faintText
                 font.pixelSize: Theme.fontXs
                 horizontalAlignment: Text.AlignHCenter

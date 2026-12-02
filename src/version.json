@@ -1,0 +1,11 @@
+{
+  "version": "1.0.0",
+  "desc": "首个发布版本\n- 新闻阅读：CGTN 法语新闻 RSS，点词查释义、逐句在线翻译（Google / MyMemory / Libre 可选）。\n- TV 与 Radio：CGTN 法语电视频道直播与电台广播，支持后台播放与全屏播放。\n- 生词本：查过的词可收藏，本地保存。\n- 跨平台：Windows / Linux / macOS 桌面与 Android 手机端。\n- 内置在线升级：自动检查 GitHub 上的新版本，下载后做 SHA-256 校验，通过才安装。",
+  "history": [],
+  "downloads": {
+    "windows": "https://github.com/spygg/furuifrench/releases/download/v{version}/FuruiFrench-windows-x64.zip",
+    "linux": "https://github.com/spygg/furuifrench/releases/download/v{version}/FuruiFrench-linux-x86_64.AppImage",
+    "macos": "https://github.com/spygg/furuifrench/releases/download/v{version}/FuruiFrench-macos-x86_64.zip",
+    "android": "https://github.com/spygg/furuifrench/releases/download/v{version}/FuruiFrench-android-arm64-v8a.apk"
+  }
+}

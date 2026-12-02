@@ -42,6 +42,12 @@ public:
     QString lastTab() const { return m_lastTab; }
     void setLastTab(const QString &tab);
 
+    bool autoCheckUpdate() const { return m_autoCheckUpdate; }
+    void setAutoCheckUpdate(bool on);
+
+    QString lastCheckAt() const { return m_lastCheckAt; }
+    void setLastCheckAt(const QString &iso);
+
     QVariantList vocabulary() const;
     void setVocabulary(const QVariantList &words);
     Q_INVOKABLE void saveVocabulary(const QVariantList &words);
@@ -56,6 +62,8 @@ signals:
     void volumeChanged();
     void lastTabChanged();
     void vocabularyChanged();
+    void autoCheckUpdateChanged();
+    void lastCheckAtChanged();
 
 private:
     QSettings m_settings;
@@ -68,6 +76,8 @@ private:
     qreal m_volume = 0.8;
     QString m_lastTab = QStringLiteral("home");
     QVariantList m_vocabulary;
+    bool m_autoCheckUpdate = true;
+    QString m_lastCheckAt;
 
 public:
     Q_PROPERTY(int themeMode READ themeMode WRITE setThemeMode NOTIFY themeModeChanged)
@@ -79,4 +89,6 @@ public:
     Q_PROPERTY(qreal volume READ volume WRITE setVolume NOTIFY volumeChanged)
     Q_PROPERTY(QString lastTab READ lastTab WRITE setLastTab NOTIFY lastTabChanged)
     Q_PROPERTY(QVariantList vocabulary READ vocabulary WRITE setVocabulary NOTIFY vocabularyChanged)
+    Q_PROPERTY(bool autoCheckUpdate READ autoCheckUpdate WRITE setAutoCheckUpdate NOTIFY autoCheckUpdateChanged)
+    Q_PROPERTY(QString lastCheckAt READ lastCheckAt WRITE setLastCheckAt NOTIFY lastCheckAtChanged)
 };

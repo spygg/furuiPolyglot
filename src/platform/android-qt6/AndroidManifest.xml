@@ -10,6 +10,15 @@
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
+    <!-- 在线升级：拉起系统安装器装更新 APK（Android 8+ 需声明并在设置里授权）。 -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+    <!-- Android 11+ 包可见性：安装器是外部组件，不声明 queries 拉不起 ActivityInstaller。 -->
+    <queries>
+        <intent>
+            <action android:name="android.intent.action.VIEW" />
+            <data android:mimeType="application/vnd.android.package-archive" />
+        </intent>
+    </queries>
     <!-- %%INSERT_FEATURES -->
 
     <supports-screens
@@ -60,5 +69,19 @@
                 android:name="android.app.background_running"
                 android:value="true" />
         </activity>
+
+        <!-- 在线升级：通过 FileProvider 把私有目录里的 APK 授权给系统安装器。
+             authority 用 ${applicationId}.qtprovider —— Qt 自动打包 androidx 依赖时
+             可能已注入同名 provider（androidx.core.content.FileProvider），重复注册
+             会合并失败，故复用同一 authority 但指向独立配置文件。 -->
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.qtprovider"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/file_paths" />
+        </provider>
     </application>
 </manifest>

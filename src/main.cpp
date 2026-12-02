@@ -7,8 +7,10 @@
 #include "theme.h"
 #include "traycontroller.h"
 #include "translator.h"
+#include "updatechecker.h"
 
 #include <QApplication>
+#include <QDateTime>
 #include <QGuiApplication>
 #include <QImage>
 #include <QMetaObject>
@@ -20,6 +22,13 @@
 
 int main(int argc, char *argv[])
 {
+#ifdef Q_OS_ANDROID
+    // 实测 Android 14 + Qt 6.11：threaded 渲染循环在首帧 polishAndSync 中
+    // 挂死——GUI 线程 QWaitCondition::wait 等渲染线程同步，渲染线程却睡在
+    // 自身事件分发器的 epoll 里永不被唤醒。basic 循环在 GUI 线程渲染，
+    // 彻底绕开这次跨线程握手。
+    qputenv("QSG_RENDER_LOOP", "basic");
+#endif
     // Development helpers: --screenshot <file> [--tab home|tv|radio|video|learn]
     QString screenshotPath;
     QString initialTab;
@@ -28,6 +37,8 @@ int main(int argc, char *argv[])
     QString initialPopup;
     QString initialPlay;
     bool autoTranslate = false;
+    bool checkUpdate = false;
+    QString updateManifest;
     int screenshotDelayMs = 1500;
     for (int i = 1; i < argc; ++i) {
         const QString arg = QString::fromLocal8Bit(argv[i]);
@@ -45,6 +56,10 @@ int main(int argc, char *argv[])
             initialPlay = QString::fromLocal8Bit(argv[++i]);
         else if (arg == QStringLiteral("--autotranslate"))
             autoTranslate = true;
+        else if (arg == QStringLiteral("--check-update"))
+            checkUpdate = true;
+        else if (arg == QStringLiteral("--update-manifest") && i + 1 < argc)
+            updateManifest = QString::fromLocal8Bit(argv[++i]);
         else if (arg == QStringLiteral("--wait") && i + 1 < argc)
             screenshotDelayMs = QString::fromLocal8Bit(argv[++i]).toInt();
     }
@@ -68,6 +83,26 @@ int main(int argc, char *argv[])
     Translator translator(&settings);
     TrayController *tray = TrayController::instance();
 
+    // 在线升级：只读 GitHub 上的版本清单，不上报任何信息。延迟几秒再查，
+    // 别跟首页数据抢同一波网络；查不到不弹窗，结论留在设置页。
+    UpdateChecker *updater = UpdateChecker::instance();
+    if (!updateManifest.isEmpty())
+        updater->setManifestOverride(updateManifest);
+    QObject::connect(updater, &UpdateChecker::checkFinished, &settings,
+                     [&settings](bool, const QString &) {
+                         settings.setLastCheckAt(
+                             QDateTime::currentDateTime().toString(Qt::ISODate));
+                     });
+    if (checkUpdate || settings.autoCheckUpdate())
+        QTimer::singleShot(3500, updater, &UpdateChecker::checkForUpdates);
+    qInfo().noquote() << QStringLiteral("[update] 本地 %1，自动检查=%2，上次检查=%3")
+                             .arg(updater->localVersion(),
+                                  settings.autoCheckUpdate() ? QStringLiteral("开")
+                                                             : QStringLiteral("关"),
+                                  settings.lastCheckAt().isEmpty()
+                                      ? QStringLiteral("无")
+                                      : settings.lastCheckAt());
+
     QQmlApplicationEngine engine;
     engine.addImageProvider(QStringLiteral("net"), new NetImageProvider);
     QQmlContext *context = engine.rootContext();
@@ -77,6 +112,7 @@ int main(int argc, char *argv[])
     context->setContextProperty(QStringLiteral("AppTranslate"), &translator);
     context->setContextProperty(QStringLiteral("Tray"), tray);
     context->setContextProperty(QStringLiteral("Log"), Logger::instance());
+    context->setContextProperty(QStringLiteral("Updater"), updater);
     context->setContextProperty(QStringLiteral("AppVersion"), QStringLiteral(FURUI_FRENCH_VERSION));
 
     QObject::connect(&settings, &AppSettings::themeModeChanged, &theme, [&theme, &settings] {

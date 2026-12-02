@@ -13,6 +13,7 @@ set(FURUI_SOURCES
     core/contentclient.cpp
     core/traycontroller.cpp
     core/logger.cpp
+    core/updatechecker.cpp
 )
 
 set(FURUI_HEADERS
@@ -25,6 +26,7 @@ set(FURUI_HEADERS
     core/contentclient.h
     core/traycontroller.h
     core/logger.h
+    core/updatechecker.h
     core/version.h
 )
 
@@ -65,7 +67,7 @@ if(ANDROID)
         QT_ANDROID_VERSION_CODE 1
         QT_ANDROID_MIN_SDK_VERSION 24
         QT_ANDROID_TARGET_SDK_VERSION 34
-        QT_ANDROID_APP_NAME "FuruiFrench"
+        QT_ANDROID_APP_NAME "福瑞法语"
     )
 
     # Qt 的 libplugins_tls_qopensslbackend 只是壳，真正的 libssl_3.so / libcrypto_3.so

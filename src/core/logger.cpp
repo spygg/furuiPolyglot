@@ -7,6 +7,10 @@
 #include <QTextStream>
 #include <QDateTime>
 
+#ifdef Q_OS_ANDROID
+#include <android/log.h>
+#endif
+
 Logger::Logger(QObject *parent)
     : QObject(parent)
 {
@@ -51,6 +55,15 @@ void Logger::handler(QtMsgType type, const QMessageLogContext &context, const QS
     }
 
     fprintf(stderr, "%s\n", qPrintable(line));
+#ifdef Q_OS_ANDROID
+    // 应用内日志对排障不可达（release 包 run-as 不可用），镜像一份到 logcat
+    const int prio = type == QtFatalMsg ? ANDROID_LOG_FATAL
+                   : type == QtCriticalMsg ? ANDROID_LOG_ERROR
+                   : type == QtWarningMsg ? ANDROID_LOG_WARN
+                   : type == QtInfoMsg ? ANDROID_LOG_INFO
+                                       : ANDROID_LOG_DEBUG;
+    __android_log_print(prio, "FuruiFrench", "%s", qPrintable(message));
+#endif
     if (type == QtFatalMsg)
         abort();
     Q_UNUSED(context)
