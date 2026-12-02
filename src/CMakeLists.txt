@@ -13,6 +13,17 @@ else()
     message(WARNING "TextToSpeech 不可用，朗读按钮将静音（安装 Qt qtspeech 组件后可启用）")
 endif()
 
+# Edge 在线神经语音（可选）：本机没有对应语种语音包时的高质量在线回退。
+# 走 QWebSocket，缺模块只关在线语音，不影响构建。
+find_package(Qt6 6.5 QUIET COMPONENTS WebSockets)
+if(TARGET Qt6::WebSockets)
+    set(FURUI_HAVE_EDGE_TTS ON)
+    message(STATUS "Edge TTS: enabled")
+else()
+    set(FURUI_HAVE_EDGE_TTS OFF)
+    message(WARNING "WebSockets 不可用，Edge 在线语音已禁用")
+endif()
+
 set(FURUI_SOURCES
     main.cpp
     core/theme.cpp
@@ -27,7 +38,11 @@ set(FURUI_SOURCES
     core/updatechecker.cpp
     core/platformbridge.cpp
     core/speech.cpp
+    core/edgetoken.cpp
 )
+if(FURUI_HAVE_EDGE_TTS)
+    list(APPEND FURUI_SOURCES core/edgetts.cpp)
+endif()
 
 set(FURUI_HEADERS
     core/theme.h
@@ -73,6 +88,10 @@ if(FURUI_HAVE_TTS)
     target_compile_definitions(FuruiFrench PRIVATE FURUI_HAVE_TTS=1)
 endif()
 
+if(FURUI_HAVE_EDGE_TTS)
+    target_compile_definitions(FuruiFrench PRIVATE FURUI_HAVE_EDGE_TTS=1)
+endif()
+
 target_link_libraries(FuruiFrench PRIVATE
     Qt6::Core
     Qt6::Gui
@@ -88,6 +107,10 @@ target_link_libraries(FuruiFrench PRIVATE
 
 if(FURUI_HAVE_TTS)
     target_link_libraries(FuruiFrench PRIVATE Qt6::TextToSpeech)
+endif()
+
+if(FURUI_HAVE_EDGE_TTS)
+    target_link_libraries(FuruiFrench PRIVATE Qt6::WebSockets)
 endif()
 
 option(FURUI_CONSOLE "Keep a console window on Windows (useful for diagnostics)" OFF)

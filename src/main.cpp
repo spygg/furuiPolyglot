@@ -43,6 +43,7 @@ int main(int argc, char *argv[])
     QString initialPopup;
     QString initialPlay;
     QString initialReading;
+    QString sayText;
     int initialWatchTab = -1;
     bool autoTranslate = false;
     bool checkUpdate = false;
@@ -64,6 +65,8 @@ int main(int argc, char *argv[])
             initialPlay = QString::fromLocal8Bit(argv[++i]);
         else if (arg == QStringLiteral("--reading") && i + 1 < argc)
             initialReading = QString::fromLocal8Bit(argv[++i]);
+        else if (arg == QStringLiteral("--say") && i + 1 < argc)
+            sayText = QString::fromLocal8Bit(argv[++i]);
         else if (arg == QStringLiteral("--watch") && i + 1 < argc)
             initialWatchTab = QString::fromLocal8Bit(argv[++i]).toInt();
         else if (arg == QStringLiteral("--autotranslate"))
@@ -231,11 +234,23 @@ int main(int argc, char *argv[])
     if (autoTranslate) {
         QMetaObject::invokeMethod(root, "translateCurrentArticle");
     }
+    if (!sayText.isEmpty()) {
+        // 开发验证：--say <文本> [--wait <ms>]。等 UI 稳定后用真实语音链路
+        // （本机 TTS / Edge 在线）朗读，读等 wait 毫秒后退出，供自动化测试。
+        QTimer::singleShot(2000, &speech, [&speech, sayText] { speech.speak(sayText); });
+    }
     if (!initialWord.isEmpty()) {
         QMetaObject::invokeMethod(root, "openWord",
                                   Q_ARG(QVariant, QVariant::fromValue(initialWord)),
                                   Q_ARG(QVariant, QVariant::fromValue(400)),
                                   Q_ARG(QVariant, QVariant::fromValue(200)));
+    }
+
+    if (!sayText.isEmpty()) {
+        // 开发验证：--say <文本> [--wait <ms>]。等 UI 稳定后用真实语音链路
+        // （本机 TTS / Edge 在线）朗读，读完等待到期后退出，供自动化测试。
+        QTimer::singleShot(2000, &speech, [&speech, sayText] { speech.speak(sayText); });
+        QTimer::singleShot(qMax(screenshotDelayMs, 6000), qApp, &QCoreApplication::quit);
     }
 
     if (!screenshotPath.isEmpty()) {

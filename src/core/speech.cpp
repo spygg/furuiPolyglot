@@ -6,6 +6,10 @@
 #include <QLocale>
 #include <QSettings>
 
+#ifdef FURUI_HAVE_EDGE_TTS
+#include "edgetts.h"
+#endif
+
 namespace {
 QLocale::Language wantedLanguage(const QString &code)
 {
@@ -27,6 +31,15 @@ Speech::Speech(QObject *parent)
 #ifdef FURUI_HAVE_TTS
     ensureEngine();
 #endif
+#ifdef FURUI_HAVE_EDGE_TTS
+    connect(EdgeTts::instance(), &EdgeTts::speakingChanged, this, &Speech::speakingChanged);
+    connect(EdgeTts::instance(), &EdgeTts::failed, this, [this](const QString &text, const QString &reason) {
+        qInfo() << "[speech] Edge 在线语音失败：" << reason;
+        // auto 模式回退本机引擎（哪怕念出来的语种不对，也比没声音强）
+        if (ttsEngine() == QLatin1String("auto"))
+            speakLocal(text);
+    });
+#endif
 }
 
 Speech::~Speech() = default;
@@ -34,10 +47,57 @@ Speech::~Speech() = default;
 bool Speech::available() const
 {
 #ifdef FURUI_HAVE_TTS
-    return !QTextToSpeech::availableEngines().isEmpty();
+    if (!QTextToSpeech::availableEngines().isEmpty())
+        return true;
+#endif
+    // 本机没有引擎时，Edge 在线语音仍可朗读（auto / edge 模式）
+    return ttsEngine() != QLatin1String("local") && edgeAvailable();
+}
+
+bool Speech::edgeAvailable()
+{
+#ifdef FURUI_HAVE_EDGE_TTS
+    return true;
 #else
     return false;
 #endif
+}
+
+bool Speech::edgeSpeaking() const
+{
+#ifdef FURUI_HAVE_EDGE_TTS
+    return EdgeTts::instance()->speaking();
+#else
+    return false;
+#endif
+}
+
+bool Speech::hasVoice() const
+{
+    const QString mode = ttsEngine();
+    if (mode == QLatin1String("edge"))
+        return true;   // 在线语音五种语种都有
+    if (mode == QLatin1String("auto"))
+        return m_hasVoice || edgeAvailable();
+    return m_hasVoice;
+}
+
+QString Speech::ttsEngine() const
+{
+    QSettings iniSettings(QSettings::IniFormat, QSettings::UserScope,
+                          QStringLiteral(FURUI_FRENCH_ORG), QStringLiteral(FURUI_FRENCH_NAME));
+    const QString mode = iniSettings.value(QStringLiteral("tts/engine"), QStringLiteral("auto")).toString();
+    if (mode == QLatin1String("local") || mode == QLatin1String("edge"))
+        return mode;
+    return QStringLiteral("auto");
+}
+
+void Speech::setTtsEngine(const QString &mode)
+{
+    QSettings iniSettings(QSettings::IniFormat, QSettings::UserScope,
+                          QStringLiteral(FURUI_FRENCH_ORG), QStringLiteral(FURUI_FRENCH_NAME));
+    iniSettings.setValue(QStringLiteral("tts/engine"), mode);
+    emit voiceChanged();
 }
 
 QString Speech::engineName() const
@@ -203,21 +263,37 @@ void Speech::warmUp()
 #endif
 }
 
-void Speech::speak(const QString &text)
+void Speech::speakLocal(const QString &text)
 {
-    const QString trimmed = text.trimmed();
-    if (trimmed.isEmpty())
-        return;
 #ifdef FURUI_HAVE_TTS
     ensureEngine();
     if (!m_engine)
         return;
     if (m_engine->state() != QTextToSpeech::Ready)
         m_engine->stop();
-    m_engine->say(trimmed);
+    m_engine->say(text);
 #else
-    qInfo() << "[speech] 本次构建未启用语音合成：" << trimmed.left(40);
+    qInfo() << "[speech] 本次构建未启用语音合成：" << text.left(40);
 #endif
+}
+
+void Speech::speak(const QString &text)
+{
+    const QString trimmed = text.trimmed();
+    if (trimmed.isEmpty())
+        return;
+    // 引擎选择：local=仅本机；edge=仅在线；auto=本机有该语种发音人就用本机
+    // （离线、毫秒级响应），缺语音包（如 Windows 默认无 fr/es 语音）时走 Edge 在线。
+    const QString mode = ttsEngine();
+    if (mode != QLatin1String("local") && edgeAvailable()) {
+        if (mode == QLatin1String("edge") || !m_hasVoice) {
+#ifdef FURUI_HAVE_EDGE_TTS
+            EdgeTts::instance()->speak(trimmed, m_language);
+            return;
+#endif
+        }
+    }
+    speakLocal(trimmed);
 }
 
 void Speech::enqueue(const QString &text)
@@ -225,6 +301,15 @@ void Speech::enqueue(const QString &text)
     const QString trimmed = text.trimmed();
     if (trimmed.isEmpty())
         return;
+    const QString mode = ttsEngine();
+    if (mode != QLatin1String("local") && edgeAvailable()) {
+        if (mode == QLatin1String("edge") || !m_hasVoice) {
+#ifdef FURUI_HAVE_EDGE_TTS
+            EdgeTts::instance()->enqueue(trimmed, m_language);
+            return;
+#endif
+        }
+    }
 #ifdef FURUI_HAVE_TTS
     ensureEngine();
     if (!m_engine)
@@ -238,6 +323,9 @@ void Speech::enqueue(const QString &text)
 
 void Speech::stop()
 {
+#ifdef FURUI_HAVE_EDGE_TTS
+    EdgeTts::instance()->stop();
+#endif
 #ifdef FURUI_HAVE_TTS
     if (m_engine)
         m_engine->stop();

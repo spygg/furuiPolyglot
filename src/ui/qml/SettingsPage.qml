@@ -12,6 +12,8 @@ Item {
     property bool changelogExpanded: false
     // 安装/复制目录这类结果提示，显示在更新卡片底部，不用弹窗打断
     property string updateNotice: ""
+    // 发音引擎：auto / local / edge（与 Speech.ttsEngine 同源，本地缓存驱动 UI 高亮）
+    property string ttsEngine: Settings.value("tts/engine", "auto")
 
     function formatTime(iso) {
         if (!iso)
@@ -466,10 +468,50 @@ Item {
                             font.pixelSize: Theme.fontMd
                         }
                         Text {
-                            text: Speech.hasVoice ? "系统语音 · 离线"
-                                                  : "无" + Settings.languageName + "语音包"
-                            color: Speech.hasVoice ? Theme.faintText : Theme.live
+                            text: {
+                                if (page.ttsEngine === "edge")
+                                    return "Edge 神经语音 · 在线"
+                                if (page.ttsEngine === "local")
+                                    return Speech.hasVoice ? "系统语音 · 离线" : "无" + Settings.languageName + "语音包"
+                                return Speech.hasVoice ? "系统优先 · 缺语音包走在线" : "本机缺语音包 · 走 Edge 在线"
+                            }
+                            color: Speech.hasVoice || page.ttsEngine === "edge" ? Theme.faintText : Theme.live
                             font.pixelSize: Theme.fontXs
+                        }
+                    }
+
+                    // 发音引擎：自动（默认）/ 本机 / Edge 在线
+                    Row {
+                        width: parent.width
+                        spacing: Theme.px(6)
+
+                        Repeater {
+                            model: [
+                                { key: "auto", label: "自动" },
+                                { key: "local", label: "仅本机" },
+                                { key: "edge", label: "Edge 在线" }
+                            ]
+                            delegate: Rectangle {
+                                width: engLabel.implicitWidth + Theme.px(20)
+                                height: Theme.px(28)
+                                radius: Theme.radiusSm
+                                color: page.ttsEngine === modelData.key ? Theme.accent : Theme.cardAlt
+                                Text {
+                                    id: engLabel
+                                    anchors.centerIn: parent
+                                    text: modelData.label
+                                    color: page.ttsEngine === modelData.key ? "white" : Theme.subText
+                                    font.pixelSize: Theme.fontXs
+                                }
+                                MouseArea {
+                                    anchors.fill: parent
+                                    onClicked: {
+                                        page.ttsEngine = modelData.key
+                                        Settings.setValue("tts/engine", modelData.key)
+                                        Speech.ttsEngine = modelData.key
+                                    }
+                                }
+                            }
                         }
                     }
 
@@ -506,12 +548,21 @@ Item {
 
                     Text {
                         width: parent.width
-                        visible: !Speech.hasVoice
+                        visible: !Speech.hasVoice && page.ttsEngine !== "edge"
                         text: Qt.platform.os === "windows"
-                              ? "未检测到" + Settings.languageName + "语音：设置 → 时间和语言 → 语音 → 添加语音。"
+                              ? "未检测到" + Settings.languageName + "语音：设置 → 时间和语言 → 语音 → 添加语音；或选择 Edge 在线语音（需网络）。"
                               : "未检测到" + Settings.languageName + "语音：请在系统「文字转语音」设置里安装"
-                                + Settings.languageName + "语音数据。"
+                                + Settings.languageName + "语音数据，或选择 Edge 在线语音（需网络）。"
                         color: Theme.live
+                        font.pixelSize: Theme.fontXs
+                        wrapMode: Text.WordWrap
+                    }
+
+                    Text {
+                        width: parent.width
+                        visible: page.ttsEngine === "edge"
+                        text: "使用微软 Edge 神经语音（Denise、Elvira 等，音质远好于本机语音），朗读时需要联网。"
+                        color: Theme.faintText
                         font.pixelSize: Theme.fontXs
                         wrapMode: Text.WordWrap
                     }

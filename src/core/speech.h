@@ -27,23 +27,30 @@ class Speech : public QObject
     Q_PROPERTY(QString voice READ voice WRITE setVoice NOTIFY voiceChanged)
     Q_PROPERTY(QStringList voices READ voices NOTIFY voiceChanged)
     Q_PROPERTY(QString engineName READ engineName NOTIFY voiceChanged)
+    // 发音引擎：auto=本机优先、缺语音包时走 Edge 在线；local=仅本机；edge=仅在线
+    Q_PROPERTY(QString ttsEngine READ ttsEngine WRITE setTtsEngine NOTIFY voiceChanged)
 
 public:
     explicit Speech(QObject *parent = nullptr);
     ~Speech() override;
 
     bool available() const;
-    bool speaking() const { return m_speaking; }
+    bool speaking() const { return m_speaking || edgeSpeaking(); }
+    bool edgeSpeaking() const;
     qreal rate() const { return m_rate; }
     void setRate(qreal rate);
 
-    bool hasVoice() const { return m_hasVoice; }
+    bool hasVoice() const;
     QString language() const { return m_language; }
     void setLanguage(const QString &code);
     QString voice() const { return m_voice; }
     void setVoice(const QString &name);
     QStringList voices() const { return m_voices; }
     QString engineName() const;
+    QString ttsEngine() const;
+    void setTtsEngine(const QString &mode);
+    // Edge 在线语音是否可用（编译期有 WebSockets 模块即视为可用）
+    Q_INVOKABLE static bool edgeAvailable();
 
     Q_INVOKABLE void speak(const QString &text);
     // 追加到朗读队列（不打断当前内容）：长文按句分块入队，
@@ -65,6 +72,8 @@ private:
     void reloadVoices();
     QTextToSpeech *m_engine = nullptr;
 #endif
+    // 用本机引擎播报（speak 的本地分支，供在线失败回退复用）
+    void speakLocal(const QString &text);
     bool m_speaking = false;
     bool m_hasVoice = false;
     QString m_language = QStringLiteral("fr");
