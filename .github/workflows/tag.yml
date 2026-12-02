@@ -80,17 +80,23 @@ jobs:
         run: |
           set -euo pipefail
           tag="v$INPUT_VERSION"
+          # tag 可能已被手动 git push（本地打完 tag 推上来）。已存在不算错误：
+          # 跳过创建，直接基于该 tag 触发发布即可。
           if git ls-remote --exit-code --tags origin "refs/tags/$tag" > /dev/null; then
-            echo "::error::远端已存在 $tag；发版请递增版本号，不要覆盖已有 tag"
-            exit 1
+            echo "::notice::$tag 已存在于远端，将基于该 tag 直接触发发布"
+          else
+            echo "$tag 可用"
           fi
-          echo "$tag 可用"
 
       - name: Create and push tag
         if: ${{ !inputs.dry_run }}
         run: |
           set -euo pipefail
           tag="v$INPUT_VERSION"
+          if git ls-remote --exit-code --tags origin "refs/tags/$tag" > /dev/null; then
+            echo "$tag 已存在，跳过创建"
+            exit 0
+          fi
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git tag -a "$tag" -m "Release $tag"
