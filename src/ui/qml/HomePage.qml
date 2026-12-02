@@ -236,7 +236,10 @@ Item {
                     id: heroTimer
                     interval: 6000
                     repeat: true
+                    // 只在首页可见时轮播：切到其它 tab 或最小化到托盘后台播放时，
+                    // 定时器继续换图只会白白触发整块 hero 的绑定重算与重绘。
                     running: page.heroItems.length > 1 && !flick.moving
+                             && win.currentTab === "home" && win.visible
                     onTriggered: {
                         const n = Math.min(5, page.heroItems.length)
                         page.heroIndex = (page.heroIndex + 1) % n

@@ -46,6 +46,9 @@ public:
     QString engineName() const;
 
     Q_INVOKABLE void speak(const QString &text);
+    // 追加到朗读队列（不打断当前内容）：长文按句分块入队，
+    // 绕开 Android TTS 单次合成约 4000 字符的上限。
+    Q_INVOKABLE void enqueue(const QString &text);
     Q_INVOKABLE void stop();
     // 让引擎提前完成一次初始化（首次 say() 之前调用可省掉 200~400ms 冷启动）
     Q_INVOKABLE void warmUp();

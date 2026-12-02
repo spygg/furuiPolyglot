@@ -67,6 +67,8 @@ public: // token properties
     Q_PROPERTY(QColor subText READ subText NOTIFY paletteChanged)
     Q_PROPERTY(QColor faintText READ faintText NOTIFY paletteChanged)
     Q_PROPERTY(QColor line READ line NOTIFY paletteChanged)
+    // 无边框窗口的 1px 描边：比 line 深一档，浅色主题下窗口才不会和桌面融在一起
+    Q_PROPERTY(QColor frameLine READ frameLine NOTIFY paletteChanged)
     Q_PROPERTY(QColor accent READ accent NOTIFY paletteChanged)
     Q_PROPERTY(QColor accentSoft READ accentSoft NOTIFY paletteChanged)
     Q_PROPERTY(QColor accentText READ accentText NOTIFY paletteChanged)
@@ -102,6 +104,7 @@ public: // token properties
     QColor subText() const { return m_subText; }
     QColor faintText() const { return m_faintText; }
     QColor line() const { return m_line; }
+    QColor frameLine() const { return m_frameLine; }
     QColor accent() const { return m_accent; }
     QColor accentSoft() const { return m_accentSoft; }
     QColor accentText() const { return m_accentText; }
@@ -131,6 +134,6 @@ public: // token properties
 
 private:
     QColor m_bg, m_surface, m_card, m_cardAlt, m_text, m_subText, m_faintText;
-    QColor m_line, m_accent, m_accentSoft, m_accentText, m_gold, m_goldSoft, m_link;
+    QColor m_line, m_frameLine, m_accent, m_accentSoft, m_accentText, m_gold, m_goldSoft, m_link;
     QColor m_live, m_shadow, m_overlay, m_hover;
 };

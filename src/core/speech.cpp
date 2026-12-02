@@ -1,5 +1,7 @@
 #include "speech.h"
 
+#include "version.h"
+
 #include <QDebug>
 #include <QLocale>
 #include <QSettings>
@@ -76,8 +78,12 @@ void Speech::setVoice(const QString &name)
         }
         m_hasVoice = m_engine->locale().language() == wantedLanguage(m_language);
     }
-    // 发音人按语种分别记住：法语选过的声音不该被英语覆盖
-    QSettings().setValue(QStringLiteral("speech/voice/%1").arg(m_language), m_voice);
+    // 发音人按语种分别记住：法语选过的声音不该被英语覆盖。
+    // 必须与 AppSettings 同用 IniFormat：默认 QSettings() 在 Windows 上落注册表、
+    // macOS 落 plist，与 ini 主存储分裂，升级/清理后发音人选择会凭空丢。
+    QSettings iniSettings(QSettings::IniFormat, QSettings::UserScope,
+                          QStringLiteral(FURUI_FRENCH_ORG), QStringLiteral(FURUI_FRENCH_NAME));
+    iniSettings.setValue(QStringLiteral("speech/voice/%1").arg(m_language), m_voice);
 #endif
     emit voiceChanged();
 }
@@ -101,7 +107,9 @@ void Speech::pickVoice()
     if (!m_engine)
         return;
     const QLocale::Language want = wantedLanguage(m_language);
-    const QString saved = QSettings().value(
+    QSettings iniSettings(QSettings::IniFormat, QSettings::UserScope,
+                          QStringLiteral(FURUI_FRENCH_ORG), QStringLiteral(FURUI_FRENCH_NAME));
+    const QString saved = iniSettings.value(
         QStringLiteral("speech/voice/%1").arg(m_language)).toString();
     const QList<QVoice> list = m_engine->availableVoices();
 
@@ -207,6 +215,22 @@ void Speech::speak(const QString &text)
     if (m_engine->state() != QTextToSpeech::Ready)
         m_engine->stop();
     m_engine->say(trimmed);
+#else
+    qInfo() << "[speech] 本次构建未启用语音合成：" << trimmed.left(40);
+#endif
+}
+
+void Speech::enqueue(const QString &text)
+{
+    const QString trimmed = text.trimmed();
+    if (trimmed.isEmpty())
+        return;
+#ifdef FURUI_HAVE_TTS
+    ensureEngine();
+    if (!m_engine)
+        return;
+    // Qt 6.4+ 的 enqueue：引擎正在合成时把文本追加到队列，不熄掉当前句。
+    m_engine->enqueue(trimmed);
 #else
     qInfo() << "[speech] 本次构建未启用语音合成：" << trimmed.left(40);
 #endif

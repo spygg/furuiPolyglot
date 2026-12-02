@@ -111,6 +111,7 @@ void Theme::rebuildPalette()
         m_subText = QColor("#AEB3BC");
         m_faintText = QColor("#757B85");
         m_line = QColor("#333840");
+        m_frameLine = QColor("#4A515C");
         m_overlay = QColor("#B3000000");
         m_shadow = QColor("#66000000");
         m_hover = QColor("#2E333A");
@@ -123,6 +124,7 @@ void Theme::rebuildPalette()
         m_subText = QColor("#5A6270");
         m_faintText = QColor("#919499"); // CGTN cl_ff919499
         m_line = QColor("#E4E7EB");
+        m_frameLine = QColor("#B7BDC7");
         m_overlay = QColor("#99000000");
         m_shadow = QColor("#1A000000");
         m_hover = QColor("#F3F5F9");

@@ -1,5 +1,5 @@
 #pragma once
 
-#define FURUI_FRENCH_VERSION "1.0.7"
+#define FURUI_FRENCH_VERSION "1.0.8"
 #define FURUI_FRENCH_NAME "FuruiFrench"
 #define FURUI_FRENCH_ORG "Furui"

@@ -14,13 +14,11 @@
         <file alias="WatchPage.qml">qml/WatchPage.qml</file>
         <file alias="LivePage.qml">qml/LivePage.qml</file>
         <file alias="DocumentaryPage.qml">qml/DocumentaryPage.qml</file>
-        <file alias="ExplorePage.qml">qml/ExplorePage.qml</file>
         <file alias="ArticlePage.qml">qml/ArticlePage.qml</file>
         <file alias="TvPage.qml">qml/TvPage.qml</file>
         <file alias="RadioPage.qml">qml/RadioPage.qml</file>
         <file alias="RadioNowPlaying.qml">qml/RadioNowPlaying.qml</file>
         <file alias="VideoPage.qml">qml/VideoPage.qml</file>
-        <file alias="LearnPage.qml">qml/LearnPage.qml</file>
         <file alias="SettingsPage.qml">qml/SettingsPage.qml</file>
         <file alias="SearchPage.qml">qml/SearchPage.qml</file>
         <file alias="ReadingPage.qml">qml/ReadingPage.qml</file>

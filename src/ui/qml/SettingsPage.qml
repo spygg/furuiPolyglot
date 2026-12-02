@@ -555,7 +555,9 @@ Item {
                         to: 1
                         stepSize: 0.01
                         value: Settings.volume
-                        onValueChanged: Settings.volume = value
+                        // onMoved 只在用户拖动时触发；onValueChanged 在初始绑定
+                        // 求值时也会触发一次回写，且拖动会打断 value 的绑定。
+                        onMoved: Settings.volume = value
                         background: Rectangle {
                             anchors.verticalCenter: parent.verticalCenter
                             width: parent.width

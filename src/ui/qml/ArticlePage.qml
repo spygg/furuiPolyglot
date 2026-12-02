@@ -83,6 +83,75 @@ Item {
             translateSentence(i, false)
     }
 
+    // ------------------------------------------------------------------
+    // 朗读（对齐官方 CGTN App 的文章收听：整篇播报 + 逐句点播）。
+    // 官方 App 的 newsAudio 走 app-api.cgtn.com（需 App 签名，未公开），
+    // 这里用系统 TTS 引擎离线合成：全文按句聚合成分块，首块 speak()、
+    // 其余 enqueue() 追加进队列，绕开 Android 单次合成的字符上限。
+    // ------------------------------------------------------------------
+    readonly property bool hasContent: sentenceModel.count > 0
+
+    function speakGuard() {
+        if (!Speech.available) {
+            AppTranslate.notify("本机没有可用的语音引擎，暂时无法朗读", "error")
+            return false
+        }
+        if (!Speech.hasVoice) {
+            AppTranslate.notify("本机没有" + Settings.languageName + "语音包，请在系统设置里安装", "error")
+            return false
+        }
+        return true
+    }
+
+    function speakChunks(chunks) {
+        for (let k = 0; k < chunks.length; ++k) {
+            if (k === 0)
+                Speech.speak(chunks[0])
+            else
+                Speech.enqueue(chunks[k])
+        }
+    }
+
+    function speakSentence(index) {
+        if (index < 0 || index >= sentenceModel.count)
+            return
+        if (!articlePage.speakGuard())
+            return
+        Speech.speak(sentenceModel.get(index).text)
+    }
+
+    function speakArticle() {
+        if (Speech.speaking) {
+            Speech.stop()
+            return
+        }
+        if (!articlePage.speakGuard() || !articlePage.hasContent)
+            return
+        const lines = []
+        const title = (articlePage.articleData.title || "").trim()
+        if (title.length > 0)
+            lines.push(title)
+        for (let i = 0; i < sentenceModel.count; ++i)
+            lines.push(sentenceModel.get(i).text)
+        // 按句聚合，每块 ≤1500 字符，块间不拆句
+        const chunks = []
+        let cur = ""
+        for (let i = 0; i < lines.length; ++i) {
+            const line = lines[i].trim()
+            if (line.length === 0)
+                continue
+            if (cur.length > 0 && cur.length + line.length + 1 > 1500) {
+                chunks.push(cur)
+                cur = line
+            } else {
+                cur = cur.length > 0 ? cur + " " + line : line
+            }
+        }
+        if (cur.length > 0)
+            chunks.push(cur)
+        page.speakChunks(chunks)
+    }
+
     // 首页接口只返回摘要；打开文章后后台补齐官方全文，逐句卡片随之刷新。
     Connections {
         target: Content
@@ -147,6 +216,25 @@ Item {
                 color: Theme.text
                 font.pixelSize: Theme.fontLg
                 font.bold: true
+            }
+
+            // 朗读全文：对齐官方 CGTN App 的文章收听
+            Rectangle {
+                Layout.preferredWidth: Theme.px(34)
+                Layout.preferredHeight: Theme.px(30)
+                radius: Theme.radiusSm
+                color: Speech.speaking ? Theme.accentSoft : "transparent"
+                Icon {
+                    anchors.centerIn: parent
+                    name: "speaker"
+                    color: Speech.speaking ? Theme.accent : Theme.subText
+                    implicitWidth: Theme.px(17)
+                    implicitHeight: implicitWidth
+                }
+                MouseArea {
+                    anchors.fill: parent
+                    onClicked: articlePage.speakArticle()
+                }
             }
 
             Rectangle {
@@ -289,6 +377,27 @@ Item {
                                             win.openWord(word, p.x, p.y + sentenceText.font.pixelSize + Theme.px(8))
                                         }
                                     }
+                                }
+                            }
+
+                            // 朗读本句
+                            Rectangle {
+                                Layout.preferredWidth: Theme.px(30)
+                                Layout.preferredHeight: Theme.px(30)
+                                radius: Theme.radiusSm
+                                color: sentenceSpeakMa.containsMouse ? Theme.accentSoft : "transparent"
+                                Icon {
+                                    anchors.centerIn: parent
+                                    name: "speaker"
+                                    color: sentenceSpeakMa.containsMouse ? Theme.accent : Theme.subText
+                                    implicitWidth: Theme.px(14)
+                                    implicitHeight: implicitWidth
+                                }
+                                MouseArea {
+                                    id: sentenceSpeakMa
+                                    anchors.fill: parent
+                                    hoverEnabled: true
+                                    onClicked: page.speakSentence(index)
                                 }
                             }
 

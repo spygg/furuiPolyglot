@@ -886,6 +886,18 @@ ApplicationWindow {
         parent: win.contentItem
     }
 
+    // 无边框窗口（Windows / Linux 桌面）的 1px 描边：浅色主题下原系统边框
+    // 太浅，窗口与桌面背景几乎融为一体。最大化时窗口贴屏幕边缘，不再描边。
+    // 纯 Rectangle 不接收鼠标事件，不影响窗口按钮与缩放热区。
+    Rectangle {
+        anchors.fill: parent
+        z: 10000
+        visible: win.frameless && win.visibility !== Window.Maximized
+        color: "transparent"
+        border.width: 1
+        border.color: Theme.frameLine
+    }
+
     Connections {
         target: AppTranslate
         function onNotification(message, kind) { toast.show(message, kind) }

@@ -217,7 +217,9 @@ void PlatformBridge::applyWindowEffects(QObject *window, bool dark)
     DwmSetWindowAttribute(hwnd, 20, &darkMode, sizeof(darkMode));
     const int corner = 2; // DWMWCP_ROUND
     DwmSetWindowAttribute(hwnd, 33, &corner, sizeof(corner));
-    const COLORREF border = dark ? RGB(0x33, 0x38, 0x40) : RGB(0xE4, 0xE7, 0xEB);
+    // 边框色与 QML 层 Theme.frameLine 的 1px 描边保持一致（Win11 系统边框 +
+    // 应用内描边叠加，浅色主题下窗口轮廓才清晰）。
+    const COLORREF border = dark ? RGB(0x4A, 0x51, 0x5C) : RGB(0xB7, 0xBD, 0xC7);
     DwmSetWindowAttribute(hwnd, 34, &border, sizeof(border));
 #else
     Q_UNUSED(window)
