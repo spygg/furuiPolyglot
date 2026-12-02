@@ -14,6 +14,10 @@ on:
   push:
     tags:
       - 'v*'
+    # TEMP(ci-probe): throwaway branch used to iterate on the Linux packaging
+    # step without burning release tags. Remove once the pipeline is green.
+    branches:
+      - 'ci-probe'
   workflow_dispatch:
     inputs:
       tag:
@@ -88,6 +92,9 @@ jobs:
   build:
     name: ${{ matrix.name }}
     runs-on: ${{ matrix.os }}
+    # TEMP(ci-probe): the probe branch only builds Linux so packaging fixes can
+    # be iterated in minutes instead of running all four platforms each time.
+    if: github.ref_name != 'ci-probe' || matrix.key == 'linux-x86_64'
     strategy:
       fail-fast: false
       matrix:
@@ -282,20 +289,59 @@ jobs:
 
           export QMAKE="$QT_ROOT_DIR/bin/qmake"
           export QML_SOURCES_PATHS="$PWD/src/ui/qml"
-          # Qt puts the binary in build/src/; keep build/ as a fallback.
-          EXE="$PWD/build/FuruiFrench"
-          [ -x "$EXE" ] || EXE="$PWD/build/src/FuruiFrench"
-          if [ ! -x "$EXE" ]; then
-            echo "::error::FuruiFrench binary not found; candidates:"
-            find build -maxdepth 3 -name 'FuruiFrench*' -print 2>/dev/null || true
+
+          # Locate the executable without guessing: the root CMakeLists does
+          # add_subdirectory(src), so Qt writes it to build/src/. linuxdeploy is
+          # happiest with a path relative to the workspace (same shape as the
+          # furuimusic pipeline, which passes build/FuruiMusic).
+          echo "== binaries under build =="
+          find build -maxdepth 3 -type f -name 'FuruiFrench*' -print 2>/dev/null || true
+          EXE=""
+          for cand in build/src/FuruiFrench build/FuruiFrench; do
+            if [ -x "$cand" ]; then EXE="$cand"; break; fi
+          done
+          if [ -z "$EXE" ]; then
+            echo "::error::FuruiFrench binary not found (see list above)"
             exit 1
           fi
+          echo "using executable: $EXE"
+
+          # Keep the full linuxdeploy output: a bare exit code is useless when
+          # this step fails. Every failing line is re-emitted as an annotation,
+          # which is readable without downloading logs.
+          #
+          # Two separate steps instead of --output appimage: when deployment
+          # and packaging share one invocation, a packaging failure hides the
+          # deployment error and vice versa.
+          set +e
           ./linuxdeploy-x86_64.dir/AppRun --appdir AppDir --executable "$EXE" \
             --desktop-file AppDir/usr/share/applications/FuruiFrench.desktop \
             --icon-file src/platform/icons/app-256.png \
-            --plugin qt --output appimage
-          mv FuruiFrench*.AppImage ${{ matrix.artifact }}
+            --plugin qt 2>&1 | tee linuxdeploy.log
+          rc=${PIPESTATUS[0]}
+          set -e
+          if [ "$rc" -ne 0 ]; then
+            echo "::error::linuxdeploy failed (exit $rc)"
+            tail -n 30 linuxdeploy.log | while IFS= read -r line; do
+              echo "::error::$line"
+            done
+            exit "$rc"
+          fi
+          test -x AppDir/AppRun || { echo "::error::AppDir/AppRun missing after linuxdeploy"; ls -la AppDir; exit 1; }
+
+          set +e
+          ARCH=x86_64 appimagetool AppDir ${{ matrix.artifact }} 2>&1 | tee appimagetool.log
+          rc=${PIPESTATUS[0]}
+          set -e
+          if [ "$rc" -ne 0 ]; then
+            echo "::error::appimagetool failed (exit $rc)"
+            tail -n 30 appimagetool.log | while IFS= read -r line; do
+              echo "::error::$line"
+            done
+            exit "$rc"
+          fi
           test -f ${{ matrix.artifact }}
+          ls -la ${{ matrix.artifact }}
 
       # ---------------- macOS：macdeployqt ----------------
       - name: Deploy (macOS)
@@ -333,6 +379,8 @@ jobs:
   build-android:
     name: Android arm64-v8a
     runs-on: ubuntu-22.04
+    # TEMP(ci-probe): Android is unaffected by the Linux packaging fix.
+    if: github.ref_name != 'ci-probe'
     timeout-minutes: 120
     env:
       # 必须与本地构建一致（本地 = Qt 6.11.1 + NDK 27.2）。Qt 6.11 的 gradle 模板
