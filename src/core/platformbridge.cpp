@@ -71,39 +71,41 @@ void PlatformBridge::install()
 
 #ifdef Q_OS_ANDROID
     QJniEnvironment env;
-    JNIEnv *jni = env.jniEnv();
-    if (!jni) {
+    if (!env.isValid()) {
         qWarning() << "[platform] 无法获取 JNIEnv，音频焦点与安全区将不可用";
         return;
     }
 
-    jclass audioClass = env.findClass(kAudioClass);
-    if (audioClass) {
-        static const JNINativeMethod methods[] = {
-            { const_cast<char *>("nativeAudioEvent"), const_cast<char *>("(I)V"),
-              reinterpret_cast<void *>(&jniAudioEvent) }
-        };
-        if (jni->RegisterNatives(audioClass, methods, 1) != JNI_OK)
-            qWarning() << "[platform] 注册音频回调失败";
-        jni->DeleteLocalRef(audioClass);
-    } else {
-        qWarning() << "[platform] 找不到 AudioFocusHelper";
-        env.checkAndClearExceptions();
-    }
+    // 不要用 findClass() + DeleteLocalRef()：Qt 6 的类查找结果会进全局缓存，
+    // 拿到的是 **global reference**，按 local reference 删除会立刻 abort
+    // （"Attempt to delete global reference as local JNI reference"），
+    // 表现就是真机上一启动就闪退。registerNativeMethods() 自己管引用生命周期。
+    static const JNINativeMethod audioMethods[] = {
+        { const_cast<char *>("nativeAudioEvent"), const_cast<char *>("(I)V"),
+          reinterpret_cast<void *>(&jniAudioEvent) }
+    };
+    if (env.registerNativeMethods(kAudioClass, audioMethods, 1))
+        qInfo() << "[platform] 已注册音频焦点回调";
+    else
+        qWarning() << "[platform] 注册音频回调失败";
+    env.checkAndClearExceptions();
 
-    jclass uiClass = env.findClass(kSystemUiClass);
-    if (uiClass) {
-        static const JNINativeMethod methods[] = {
-            { const_cast<char *>("nativeInsets"), const_cast<char *>("(II)V"),
-              reinterpret_cast<void *>(&jniInsets) }
-        };
-        if (jni->RegisterNatives(uiClass, methods, 1) != JNI_OK)
-            qWarning() << "[platform] 注册安全区回调失败";
-        jni->DeleteLocalRef(uiClass);
-    } else {
-        qWarning() << "[platform] 找不到 SystemUi";
-        env.checkAndClearExceptions();
-    }
+    static const JNINativeMethod uiMethods[] = {
+        { const_cast<char *>("nativeInsets"), const_cast<char *>("(II)V"),
+          reinterpret_cast<void *>(&jniInsets) }
+    };
+    if (env.registerNativeMethods(kSystemUiClass, uiMethods, 1))
+        qInfo() << "[platform] 已注册安全区回调";
+    else
+        qWarning() << "[platform] 注册安全区回调失败";
+    env.checkAndClearExceptions();
+
+    // onCreate 里的首次上报早于这里的注册，会被 UnsatisfiedLinkError 吞掉，
+    // 所以注册完主动让 Java 再推一次当前 insets。
+    const QJniObject context = QNativeInterface::QAndroidApplication::context();
+    if (context.isValid())
+        QJniObject::callStaticMethod<void>(kSystemUiClass, "refresh",
+                                           "(Landroid/content/Context;)V", context.object());
 #endif
 }
 

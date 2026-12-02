@@ -97,6 +97,14 @@ int main(int argc, char *argv[])
     platform->install();
     Speech speech;
 
+    // 学习语言：发音人和内容源都要跟着换（词库由 Translator 自己监听设置变化）。
+    speech.setLanguage(settings.learningLanguage());
+    content.setLanguage(settings.learningLanguage());
+    QObject::connect(&settings, &AppSettings::learningLanguageChanged, &speech,
+                     [&speech, &settings] { speech.setLanguage(settings.learningLanguage()); });
+    QObject::connect(&settings, &AppSettings::learningLanguageChanged, &content,
+                     [&content, &settings] { content.setLanguage(settings.learningLanguage()); });
+
     // 在线升级：只读 GitHub 上的版本清单，不上报任何信息。延迟几秒再查，
     // 别跟首页数据抢同一波网络；查不到不弹窗，结论留在设置页。
     UpdateChecker *updater = UpdateChecker::instance();

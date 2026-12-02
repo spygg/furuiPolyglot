@@ -1,6 +1,6 @@
 #pragma once
 
-// 福瑞法语 - 在线检测更新（机制照搬福瑞哔哩的 version.json 方案）
+// 福瑞外语 - 在线检测更新（机制照搬福瑞哔哩的 version.json 方案）
 //
 // 流程：
 //   1) 先问 GitHub API /releases/latest 拿最新 tag（不走 CDN，不会读到旧缓存）；

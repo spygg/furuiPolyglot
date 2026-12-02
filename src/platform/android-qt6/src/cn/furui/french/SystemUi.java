@@ -4,6 +4,7 @@ import android.app.Activity;
 import android.content.Context;
 import android.graphics.Color;
 import android.os.Build;
+import android.util.Log;
 import android.view.View;
 import android.view.ViewTreeObserver;
 import android.view.Window;
@@ -37,15 +38,21 @@ public class SystemUi {
     private static int sLastBottom = -1;
     /** onCreate 时记下 Activity；C++ 侧传进来的是 Context，不能直接当 Activity 强转。 */
     private static WeakReference<Activity> sActivity = new WeakReference<>(null);
+    /** 已挂监听器的 decorView：Activity 重建后要重新挂，否则新窗口的 insets 永远不上报。 */
+    private static WeakReference<View> sWatchedDecor = new WeakReference<>(null);
 
-    public static void setup(Activity activity) {
-        if (activity == null)
+    /**
+     * 必须在 Activity.super.onCreate() **之前**调用。
+     *
+     * Qt 在 super.onCreate() 里就会创建 surface 并读窗口尺寸；如果之后才
+     * setDecorFitsSystemWindows(false)，Qt 已经按"非全屏"量好了：surface 被放在
+     * 状态栏下方、却仍按整窗高度渲染，结果整页下移一个状态栏高度、底部被导航条压住。
+     * 先关掉 decorFits，Qt 才会按 720x1612 的全屏尺寸初始化。
+     */
+    public static void prepare(Activity activity) {
+        if (activity == null || activity.getWindow() == null)
             return;
-        sActivity = new WeakReference<>(activity);
         Window window = activity.getWindow();
-        if (window == null)
-            return;
-
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
             window.setDecorFitsSystemWindows(false);
         } else {
@@ -57,6 +64,25 @@ public class SystemUi {
         window.addFlags(WindowManager.LayoutParams.FLAG_DRAWS_SYSTEM_BAR_BACKGROUNDS);
         window.clearFlags(WindowManager.LayoutParams.FLAG_TRANSLUCENT_STATUS
                 | WindowManager.LayoutParams.FLAG_TRANSLUCENT_NAVIGATION);
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            WindowManager.LayoutParams lp = window.getAttributes();
+            lp.layoutInDisplayCutoutMode =
+                    WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES;
+            window.setAttributes(lp);
+        }
+    }
+
+    public static void setup(Activity activity) {
+        if (activity == null)
+            return;
+        sActivity = new WeakReference<>(activity);
+        Window window = activity.getWindow();
+        if (window == null)
+            return;
+
+        // 万一有别的组件把它改回 true（Qt 在启动阶段会重设窗口属性），这里再补一次
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R)
+            window.setDecorFitsSystemWindows(false);
         window.setStatusBarColor(Color.TRANSPARENT);
         window.setNavigationBarColor(Color.TRANSPARENT);
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q)
@@ -70,6 +96,12 @@ public class SystemUi {
 
         installInsetsWatcher(activity);
         window.getDecorView().requestApplyInsets();
+
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            Log.i("FuruiSystemUi", "setup: cutoutMode=" + window.getAttributes().layoutInDisplayCutoutMode
+                    + " window=" + window.getDecorView().getWidth() + "x"
+                    + window.getDecorView().getHeight());
+        }
     }
 
     /** 状态栏/导航栏图标明暗：浅色主题用深色图标，深色主题用浅色图标。 */
@@ -103,6 +135,26 @@ public class SystemUi {
         decor.setSystemUiVisibility(flags);
     }
 
+    /**
+     * 让 Java 重新把当前 insets 回传一次。
+     *
+     * C++ 注册 nativeInsets 的时机晚于 onCreate，而 onCreate 里第一次上报会抛
+     * UnsatisfiedLinkError 被吞掉。注册完成后必须主动触发一次，否则 QML 拿到的
+     * 永远是 0，内容仍然会顶到状态栏下面。
+     */
+    public static void refresh(Context context) {
+        final Activity activity = resolveActivity(context);
+        if (activity == null || activity.getWindow() == null)
+            return;
+        final View decor = activity.getWindow().getDecorView();
+        decor.post(new Runnable() {
+            @Override
+            public void run() {
+                reportInsets(activity, decor);
+            }
+        });
+    }
+
     private static Activity resolveActivity(Context context) {
         Activity fromRef = sActivity.get();
         if (fromRef != null)
@@ -113,10 +165,14 @@ public class SystemUi {
     }
 
     private static void installInsetsWatcher(final Activity activity) {
-        if (sListenerInstalled)
+        final View decor = activity.getWindow().getDecorView();
+        if (sListenerInstalled && sWatchedDecor.get() == decor)
             return;
         sListenerInstalled = true;
-        final View decor = activity.getWindow().getDecorView();
+        sWatchedDecor = new WeakReference<>(decor);
+        // 换了窗口就作废旧缓存，否则与上一块屏相同的数值会被当成"没变化"丢掉
+        sLastTop = -1;
+        sLastBottom = -1;
         decor.getViewTreeObserver().addOnGlobalLayoutListener(
                 new ViewTreeObserver.OnGlobalLayoutListener() {
                     @Override
@@ -140,7 +196,10 @@ public class SystemUi {
         int topPx;
         int bottomPx;
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-            android.graphics.Insets bars = insets.getInsets(
+            // 必须用 getInsetsIgnoringVisibility：软键盘弹出时（清单里是 adjustResize）
+            // getInsets(systemBars) 的 bottom 会变成 0，收起后也不会再触发一次布局变化，
+            // 于是底部安全区停在 0，底栏被顶到系统导航条底下（真机实测可复现）。
+            android.graphics.Insets bars = insets.getInsetsIgnoringVisibility(
                     WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout());
             topPx = bars.top;
             bottomPx = bars.bottom;
@@ -155,12 +214,14 @@ public class SystemUi {
         final int bottomDp = Math.round(bottomPx / density);
         if (topDp == sLastTop && bottomDp == sLastBottom)
             return;
-        sLastTop = topDp;
-        sLastBottom = bottomDp;
         try {
             nativeInsets(topDp, bottomDp);
         } catch (Throwable ignored) {
-            // C++ 尚未注册（冷启动早期）时忽略，布局监听会再次回调
+            // C++ 尚未注册（冷启动早期）时不要把值记成"已上报"，
+            // 否则注册完成后相同的数值会被去重逻辑挡掉，QML 永远收不到。
+            return;
         }
+        sLastTop = topDp;
+        sLastBottom = bottomDp;
     }
 }

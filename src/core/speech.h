@@ -19,9 +19,11 @@ class Speech : public QObject
     Q_PROPERTY(bool available READ available CONSTANT)
     Q_PROPERTY(bool speaking READ speaking NOTIFY speakingChanged)
     Q_PROPERTY(qreal rate READ rate WRITE setRate NOTIFY rateChanged)
-    // 当前引擎到底有没有法语发音人 —— 没有的话法语单词会被中文语音念出来，
-    // 界面上要提示用户装语音包，别让人以为「发音功能坏了」。
-    Q_PROPERTY(bool hasFrenchVoice READ hasFrenchVoice NOTIFY voiceChanged)
+    // 当前引擎到底有没有「正在学的这门语言」的发音人 —— 没有的话单词会被
+    // 中文语音念出来，界面上要提示用户装语音包，别让人以为「发音功能坏了」。
+    Q_PROPERTY(bool hasVoice READ hasVoice NOTIFY voiceChanged)
+    // 学习语言（fr/en/es/ar/ru），决定挑选哪个发音人
+    Q_PROPERTY(QString language READ language WRITE setLanguage NOTIFY voiceChanged)
     Q_PROPERTY(QString voice READ voice WRITE setVoice NOTIFY voiceChanged)
     Q_PROPERTY(QStringList voices READ voices NOTIFY voiceChanged)
     Q_PROPERTY(QString engineName READ engineName NOTIFY voiceChanged)
@@ -35,7 +37,9 @@ public:
     qreal rate() const { return m_rate; }
     void setRate(qreal rate);
 
-    bool hasFrenchVoice() const { return m_hasFrench; }
+    bool hasVoice() const { return m_hasVoice; }
+    QString language() const { return m_language; }
+    void setLanguage(const QString &code);
     QString voice() const { return m_voice; }
     void setVoice(const QString &name);
     QStringList voices() const { return m_voices; }
@@ -54,11 +58,13 @@ signals:
 private:
 #ifdef FURUI_HAVE_TTS
     void ensureEngine();
+    void pickVoice();
     void reloadVoices();
     QTextToSpeech *m_engine = nullptr;
 #endif
     bool m_speaking = false;
-    bool m_hasFrench = false;
+    bool m_hasVoice = false;
+    QString m_language = QStringLiteral("fr");
     qreal m_rate = 0.0;
     QString m_voice;
     QStringList m_voices;

@@ -5,6 +5,8 @@ import QtQuick.Layouts 1.15
 Item {
     id: page
     signal backRequested()
+    // 切换学习语言后给用户一个明确反馈（内容异步重载，不提示会以为没生效）
+    signal languageSwitched(string name)
 
     // 更新说明默认折 7 行，长说明点「展开全部」再看
     property bool changelogExpanded: false
@@ -45,13 +47,16 @@ Item {
         anchors.top: parent.top
         anchors.left: parent.left
         anchors.right: parent.right
-        height: Theme.titleBarHeight
+        height: Theme.titleBarHeight + win.topInset
         color: Theme.surface
         border.width: 1
         border.color: Theme.line
 
         RowLayout {
             anchors.fill: parent
+            // 全面屏下窗口从屏幕顶端开始画，标题栏要让出状态栏高度，
+            // 否则「设置」两个字会被状态栏的时间/电量盖住。
+            anchors.topMargin: win.topInset
             anchors.leftMargin: Theme.spaceSm
             anchors.rightMargin: Theme.spaceMd
             Icon {
@@ -85,6 +90,81 @@ Item {
             anchors.margins: Theme.spaceMd
             spacing: Theme.spaceMd
 
+            // 学习语言 ---------------------------------------------------
+            Text {
+                text: "学习语言"
+                color: Theme.accent
+                font.pixelSize: Theme.fontSm
+                font.bold: true
+            }
+
+            Rectangle {
+                width: parent.width
+                height: languageColumn.implicitHeight + Theme.spaceLg
+                radius: Theme.radiusMd
+                color: Theme.card
+                border.width: 1
+                border.color: Theme.line
+
+                Column {
+                    id: languageColumn
+                    anchors.left: parent.left
+                    anchors.right: parent.right
+                    anchors.verticalCenter: parent.verticalCenter
+                    anchors.margins: Theme.spaceMd
+                    spacing: Theme.px(8)
+
+                    Text {
+                        text: "词库、朗读发音和 CGTN 新闻都会跟着切换"
+                        color: Theme.subText
+                        font.pixelSize: Theme.fontXs
+                        width: parent.width
+                        wrapMode: Text.WordWrap
+                    }
+
+                    Flow {
+                        width: parent.width
+                        spacing: Theme.px(6)
+
+                        Repeater {
+                            // 与 CGTN 官网一致的五个语种
+                            model: [
+                                { "code": "fr", "label": "法语" },
+                                { "code": "en", "label": "英语" },
+                                { "code": "es", "label": "西班牙语" },
+                                { "code": "ar", "label": "阿拉伯语" },
+                                { "code": "ru", "label": "俄语" }
+                            ]
+                            delegate: Rectangle {
+                                width: langText.implicitWidth + Theme.px(20)
+                                height: Theme.px(32)
+                                radius: Theme.radiusSm
+                                color: Settings.learningLanguage === modelData.code
+                                       ? Theme.accent : Theme.cardAlt
+
+                                Text {
+                                    id: langText
+                                    anchors.centerIn: parent
+                                    text: modelData.label
+                                    color: Settings.learningLanguage === modelData.code
+                                           ? "white" : Theme.subText
+                                    font.pixelSize: Theme.fontXs
+                                }
+                                MouseArea {
+                                    anchors.fill: parent
+                                    onClicked: {
+                                        if (Settings.learningLanguage === modelData.code)
+                                            return
+                                        Settings.learningLanguage = modelData.code
+                                        page.languageSwitched(modelData.label)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
             // Appearance -------------------------------------------------
             Text {
                 text: "外观"
@@ -95,37 +175,43 @@ Item {
 
             Rectangle {
                 width: parent.width
-                height: Theme.px(58)
+                // 标签与选项分成两行：360dp 的手机上原来一行放不下，标签会被选项挤成
+                // "主题模"（文字被裁掉一截）。
+                height: Theme.px(88)
                 radius: Theme.radiusMd
                 color: Theme.card
                 border.width: 1
                 border.color: Theme.line
 
-                RowLayout {
+                Column {
                     anchors.fill: parent
                     anchors.margins: Theme.spaceMd
+                    spacing: Theme.px(8)
+
                     Text {
-                        Layout.fillWidth: true
                         text: "主题模式"
                         color: Theme.text
                         font.pixelSize: Theme.fontMd
                     }
-                    Repeater {
-                        model: ["跟随系统", "浅色", "深色"]
-                        delegate: Rectangle {
-                            Layout.preferredWidth: Theme.px(78)
-                            Layout.preferredHeight: Theme.px(30)
-                            radius: Theme.radiusSm
-                            color: Settings.themeMode === index ? Theme.accent : Theme.cardAlt
-                            Text {
-                                anchors.centerIn: parent
-                                text: modelData
-                                color: Settings.themeMode === index ? "white" : Theme.subText
-                                font.pixelSize: Theme.fontXs
-                            }
-                            MouseArea {
-                                anchors.fill: parent
-                                onClicked: Settings.themeMode = index
+                    Row {
+                        spacing: Theme.px(6)
+                        Repeater {
+                            model: ["跟随系统", "浅色", "深色"]
+                            delegate: Rectangle {
+                                width: Theme.px(78)
+                                height: Theme.px(30)
+                                radius: Theme.radiusSm
+                                color: Settings.themeMode === index ? Theme.accent : Theme.cardAlt
+                                Text {
+                                    anchors.centerIn: parent
+                                    text: modelData
+                                    color: Settings.themeMode === index ? "white" : Theme.subText
+                                    font.pixelSize: Theme.fontXs
+                                }
+                                MouseArea {
+                                    anchors.fill: parent
+                                    onClicked: Settings.themeMode = index
+                                }
                             }
                         }
                     }
@@ -181,42 +267,47 @@ Item {
 
             Rectangle {
                 width: parent.width
-                height: Theme.px(58)
+                // 同上：四个翻译源 + 标签一行放不下，标签会被挤成"在"。
+                height: Theme.px(88)
                 radius: Theme.radiusMd
                 color: Theme.card
                 border.width: 1
                 border.color: Theme.line
 
-                RowLayout {
+                Column {
                     anchors.fill: parent
                     anchors.margins: Theme.spaceMd
-                    spacing: Theme.px(6)
+                    spacing: Theme.px(8)
+
                     Text {
-                        Layout.fillWidth: true
                         text: "在线翻译源"
                         color: Theme.text
                         font.pixelSize: Theme.fontMd
                     }
-                    Repeater {
-                        // 有道（智云 v3）响应最快且国内直连；MyMemory 免密钥兜底。
-                        model: [{ "label": "有道", "v": 3 },
-                                { "label": "MyMemory", "v": 1 },
-                                { "label": "Google", "v": 0 },
-                                { "label": "Libre", "v": 2 }]
-                        delegate: Rectangle {
-                            Layout.preferredWidth: Theme.px(66)
-                            Layout.preferredHeight: Theme.px(30)
-                            radius: Theme.radiusSm
-                            color: Settings.translationProvider === modelData.v ? Theme.accent : Theme.cardAlt
-                            Text {
-                                anchors.centerIn: parent
-                                text: modelData.label
-                                color: Settings.translationProvider === modelData.v ? "white" : Theme.subText
-                                font.pixelSize: Theme.fontXs
-                            }
-                            MouseArea {
-                                anchors.fill: parent
-                                onClicked: Settings.translationProvider = modelData.v
+
+                    Row {
+                        spacing: Theme.px(6)
+                        Repeater {
+                            // 有道（智云 v3）响应最快且国内直连；MyMemory 免密钥兜底。
+                            model: [{ "label": "有道", "v": 3 },
+                                    { "label": "MyMemory", "v": 1 },
+                                    { "label": "Google", "v": 0 },
+                                    { "label": "Libre", "v": 2 }]
+                            delegate: Rectangle {
+                                width: Theme.px(66)
+                                height: Theme.px(30)
+                                radius: Theme.radiusSm
+                                color: Settings.translationProvider === modelData.v ? Theme.accent : Theme.cardAlt
+                                Text {
+                                    anchors.centerIn: parent
+                                    text: modelData.label
+                                    color: Settings.translationProvider === modelData.v ? "white" : Theme.subText
+                                    font.pixelSize: Theme.fontXs
+                                }
+                                MouseArea {
+                                    anchors.fill: parent
+                                    onClicked: Settings.translationProvider = modelData.v
+                                }
                             }
                         }
                     }
@@ -375,8 +466,9 @@ Item {
                             font.pixelSize: Theme.fontMd
                         }
                         Text {
-                            text: Speech.hasFrenchVoice ? "系统语音 · 离线" : "无法语语音包"
-                            color: Speech.hasFrenchVoice ? Theme.faintText : Theme.live
+                            text: Speech.hasVoice ? "系统语音 · 离线"
+                                                  : "无" + Settings.languageName + "语音包"
+                            color: Speech.hasVoice ? Theme.faintText : Theme.live
                             font.pixelSize: Theme.fontXs
                         }
                     }
@@ -414,10 +506,11 @@ Item {
 
                     Text {
                         width: parent.width
-                        visible: !Speech.hasFrenchVoice
+                        visible: !Speech.hasVoice
                         text: Qt.platform.os === "windows"
-                              ? "未检测到法语语音：设置 → 时间和语言 → 语音 → 添加语音 → Français。"
-                              : "未检测到法语语音：请在系统「文字转语音」设置里安装法语语音数据。"
+                              ? "未检测到" + Settings.languageName + "语音：设置 → 时间和语言 → 语音 → 添加语音。"
+                              : "未检测到" + Settings.languageName + "语音：请在系统「文字转语音」设置里安装"
+                                + Settings.languageName + "语音数据。"
                         color: Theme.live
                         font.pixelSize: Theme.fontXs
                         wrapMode: Text.WordWrap
@@ -558,7 +651,7 @@ Item {
                             spacing: Theme.px(3)
 
                             Text {
-                                text: "福瑞法语 v" + AppVersion
+                                text: "福瑞外语 v" + AppVersion
                                 color: Theme.text
                                 font.pixelSize: Theme.fontSm
                                 font.bold: true
@@ -981,7 +1074,7 @@ Item {
 
             Text {
                 width: parent.width
-                text: "福瑞法语 v" + AppVersion + "  ·  参考 CGTN 界面设计"
+                text: "福瑞外语 v" + AppVersion + "  ·  参考 CGTN 界面设计"
                 color: Theme.faintText
                 font.pixelSize: Theme.fontXs
                 horizontalAlignment: Text.AlignHCenter

@@ -22,10 +22,12 @@ AppSettings::AppSettings(QObject *parent)
     m_autoCheckUpdate = m_settings.value(QStringLiteral("update/autoCheck"), true).toBool();
     m_lastCheckAt = m_settings.value(QStringLiteral("update/lastCheckAt")).toString();
 
-    const QByteArray vocabJson = m_settings.value(QStringLiteral("learn/vocabulary")).toByteArray();
-    const QJsonDocument doc = QJsonDocument::fromJson(vocabJson);
-    if (doc.isArray())
-        m_vocabulary = doc.array().toVariantList();
+    const QString savedLanguage = m_settings.value(QStringLiteral("learn/language"),
+                                                   QStringLiteral("fr")).toString();
+    if (supportedLanguages().contains(savedLanguage))
+        m_language = savedLanguage;
+
+    loadVocabulary();
 
     m_youdaoKey = m_settings.value(QStringLiteral("translate/youdaoKey")).toString();
     m_youdaoSecret = m_settings.value(QStringLiteral("translate/youdaoSecret")).toString();
@@ -131,6 +133,114 @@ void AppSettings::setLastTab(const QString &tab)
     emit lastTabChanged();
 }
 
+QStringList AppSettings::supportedLanguages()
+{
+    // 与 CGTN 官网一致的五个语种，顺序按使用频率排。
+    return { QStringLiteral("fr"), QStringLiteral("en"), QStringLiteral("es"),
+             QStringLiteral("ar"), QStringLiteral("ru") };
+}
+
+QString AppSettings::languageDisplayName(const QString &code)
+{
+    if (code == QStringLiteral("en"))
+        return QStringLiteral("英语");
+    if (code == QStringLiteral("es"))
+        return QStringLiteral("西班牙语");
+    if (code == QStringLiteral("ar"))
+        return QStringLiteral("阿拉伯语");
+    if (code == QStringLiteral("ru"))
+        return QStringLiteral("俄语");
+    return QStringLiteral("法语");
+}
+
+QString AppSettings::languageSuffixFor(const QString &code)
+{
+    if (code == QStringLiteral("en"))
+        return QStringLiteral("ENGLISH");
+    if (code == QStringLiteral("es"))
+        return QStringLiteral("ESPAÑOL");
+    if (code == QStringLiteral("ar"))
+        return QStringLiteral("عربي");
+    if (code == QStringLiteral("ru"))
+        return QStringLiteral("РУССКИЙ");
+    return QStringLiteral("FRANÇAIS");
+}
+
+QString AppSettings::languageBrandFor(const QString &code)
+{
+    return QStringLiteral("CGTN ") + languageSuffixFor(code);
+}
+
+QString AppSettings::navHome() const
+{
+    if (m_language == QStringLiteral("en")) return QStringLiteral("Home");
+    if (m_language == QStringLiteral("es")) return QStringLiteral("Inicio");
+    if (m_language == QStringLiteral("ar")) return QStringLiteral("الرئيسية");
+    if (m_language == QStringLiteral("ru")) return QStringLiteral("Главная");
+    return QStringLiteral("Accueil");
+}
+
+QString AppSettings::navRead() const
+{
+    if (m_language == QStringLiteral("en")) return QStringLiteral("Read");
+    if (m_language == QStringLiteral("es")) return QStringLiteral("Lectura");
+    if (m_language == QStringLiteral("ar")) return QStringLiteral("قراءة");
+    if (m_language == QStringLiteral("ru")) return QStringLiteral("Чтение");
+    return QStringLiteral("Lecture");
+}
+
+QString AppSettings::navWatch() const
+{
+    if (m_language == QStringLiteral("en")) return QStringLiteral("Watch");
+    if (m_language == QStringLiteral("es")) return QStringLiteral("Ver");
+    if (m_language == QStringLiteral("ar")) return QStringLiteral("مشاهدة");
+    if (m_language == QStringLiteral("ru")) return QStringLiteral("Смотреть");
+    return QStringLiteral("Regarder");
+}
+
+QString AppSettings::navVocab() const
+{
+    if (m_language == QStringLiteral("en")) return QStringLiteral("Words");
+    if (m_language == QStringLiteral("es")) return QStringLiteral("Palabras");
+    if (m_language == QStringLiteral("ar")) return QStringLiteral("كلمات");
+    if (m_language == QStringLiteral("ru")) return QStringLiteral("Слова");
+    return QStringLiteral("Mots");
+}
+
+QString AppSettings::vocabularyKey(const QString &code) const
+{
+    if (code.isEmpty() || code == QStringLiteral("fr"))
+        return QStringLiteral("learn/vocabulary");
+    return QStringLiteral("learn/vocabulary/%1").arg(code);
+}
+
+void AppSettings::loadVocabulary()
+{
+    m_vocabulary.clear();
+    const QByteArray vocabJson = m_settings.value(vocabularyKey(m_language)).toByteArray();
+    if (vocabJson.isEmpty())
+        return;
+    const QJsonDocument doc = QJsonDocument::fromJson(vocabJson);
+    if (doc.isArray())
+        m_vocabulary = doc.array().toVariantList();
+    else
+        // 数据损坏时宁可从空开始，但要在日志里留痕，否则用户只会看到"生词本空了"。
+        qWarning() << "[settings] 生词本数据无法解析，已忽略，语种" << m_language
+                   << "字节数" << vocabJson.size();
+}
+
+void AppSettings::setLearningLanguage(const QString &code)
+{
+    if (!supportedLanguages().contains(code) || m_language == code)
+        return;
+    m_language = code;
+    m_settings.setValue(QStringLiteral("learn/language"), code);
+    // 生词本是按语种分开的，换语言必须换一整套词表，否则英语界面里会冒出法语词。
+    loadVocabulary();
+    emit learningLanguageChanged();
+    emit vocabularyChanged();
+}
+
 void AppSettings::setAutoCheckUpdate(bool on)
 {
     if (m_autoCheckUpdate == on)
@@ -165,7 +275,7 @@ void AppSettings::setVocabulary(const QVariantList &words)
 void AppSettings::saveVocabulary(const QVariantList &words)
 {
     m_vocabulary = words;
-    m_settings.setValue(QStringLiteral("learn/vocabulary"),
+    m_settings.setValue(vocabularyKey(m_language),
                         QJsonDocument(QJsonArray::fromVariantList(words)).toJson(QJsonDocument::Compact));
     emit vocabularyChanged();
 }

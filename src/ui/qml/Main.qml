@@ -20,18 +20,24 @@ ApplicationWindow {
     readonly property int topInset: Platform.topInset
     readonly property int bottomInset: Platform.bottomInset
 
+    // Qt 6.11 的 Android 平台插件会把渲染面整体下移"状态栏高度"，
+    // 但 win.height 仍是整窗高度（本机实测：win=806、contentItem=758、
+    // 画面整体偏下 48px），于是页面底部会被系统导航条压住。
+    // 这里用同一个 shift 把铺满窗口的元素整体上移，insets 只算一次。
+    readonly property int androidShift: Qt.platform.os === "android" ? win.topInset : 0
+
     width: 1180
     height: 780
     minimumWidth: isAndroid ? 0 : 900
     minimumHeight: isAndroid ? 0 : 620
-    title: "福瑞法语 · 法语学习"
+    title: "福瑞外语 · 多语种学习"
     color: Theme.bg
     flags: frameless ? (Qt.Window | Qt.FramelessWindowHint) : Qt.Window
 
-    property string currentTab: {
-        const saved = Settings.lastTab || "home"
-        return ["home", "read", "watch", "vocab"].indexOf(saved) >= 0 ? saved : "home"
-    }
+    // 只读一次 Settings.lastTab（在文件末尾的 Component.onCompleted 里恢复）：
+    // 如果写成绑定，下面 onCurrentTabChanged 回写 Settings.lastTab 会立刻触发
+    // 绑定重算，形成 "Binding loop" 告警。
+    property string currentTab: "home"
     property string searchText: ""
     property string mediaUrl: ""
     property string mediaTitle: ""
@@ -254,6 +260,7 @@ ApplicationWindow {
     Rectangle {
         id: header
         anchors.top: parent.top
+        anchors.topMargin: -win.androidShift
         anchors.left: parent.left
         anchors.right: parent.right
         height: Theme.titleBarHeight + win.topInset
@@ -302,7 +309,7 @@ ApplicationWindow {
                 Text {
                     anchors.verticalCenter: parent.verticalCenter
                     anchors.verticalCenterOffset: Theme.px(2)
-                    text: "FRANÇAIS"
+                    text: Settings.languageSuffix
                     color: Theme.subText
                     font.pixelSize: Theme.fontXs
                     font.bold: true
@@ -338,7 +345,7 @@ ApplicationWindow {
                     }
                     Text {
                         anchors.verticalCenter: parent.verticalCenter
-                        text: "搜索法语新闻 / 单词"
+                        text: "搜索" + Settings.languageName + "新闻 / 单词"
                         color: Theme.faintText
                         font.pixelSize: Theme.fontSm
                     }
@@ -553,13 +560,17 @@ ApplicationWindow {
                 anchors.fill: parent
                 currentIndex: win.tabIndex(win.currentTab)
 
-                HomePage { onArticleRequested: win.openArticle(article) }
+                HomePage {
+                    onArticleRequested: function(article) { win.openArticle(article) }
+                }
 
-                ReadingPage { onReadingRequested: win.openReading(item) }
+                ReadingPage {
+                    onReadingRequested: function(item) { win.openReading(item) }
+                }
 
                 WatchPage {
-                    onPlayRequested: win.playChannel(channel, channel.kind || "tv")
-                    onRadioRequested: win.playChannel(channel, "radio")
+                    onPlayRequested: function(channel) { win.playChannel(channel, channel.kind || "tv") }
+                    onRadioRequested: function(channel) { win.playChannel(channel, "radio") }
                 }
                 VocabPage {}
             }
@@ -677,7 +688,9 @@ ApplicationWindow {
     // ------------------------------------------------------------------
     Rectangle {
         id: navBar
-        anchors.bottom: parent.bottom
+        // 用窗口高度定位，不用 anchors.bottom: parent.bottom —— 后者会跟着
+        // contentItem 的高度变化（软键盘开关后 758→806），底栏被顶到系统导航条底下。
+        y: win.height - navBar.height - win.androidShift
         anchors.left: parent.left
         anchors.right: parent.right
         height: Theme.navBarHeight + win.bottomInset
@@ -695,25 +708,25 @@ ApplicationWindow {
             spacing: 0
             NavButton {
                 Layout.fillWidth: true; Layout.fillHeight: true
-                glyph: "home"; label: "首页"
+                glyph: "home"; label: Settings.navHome
                 active: win.currentTab === "home"
                 onClicked: win.currentTab = "home"
             }
             NavButton {
                 Layout.fillWidth: true; Layout.fillHeight: true
-                glyph: "read"; label: "阅读"
+                glyph: "read"; label: Settings.navRead
                 active: win.currentTab === "read"
                 onClicked: win.currentTab = "read"
             }
             NavButton {
                 Layout.fillWidth: true; Layout.fillHeight: true
-                glyph: "tv"; label: "观看"
+                glyph: "tv"; label: Settings.navWatch
                 active: win.currentTab === "watch"
                 onClicked: win.currentTab = "watch"
             }
             NavButton {
                 Layout.fillWidth: true; Layout.fillHeight: true
-                glyph: "vocab"; label: "生词"
+                glyph: "vocab"; label: Settings.navVocab
                 active: win.currentTab === "vocab"
                 onClicked: win.currentTab = "vocab"
             }
@@ -723,7 +736,10 @@ ApplicationWindow {
     // 全屏广播播放器（点迷你播放条打开）
     RadioNowPlaying {
         id: radioFull
-        anchors.fill: parent
+        // 同上：按窗口高度摆放，避免软键盘开关后 contentItem 变高导致整体下移。
+        y: 0
+        width: parent.width
+        height: win.height
         z: 12
         visible: false
         title: win.mediaTitle
@@ -740,15 +756,29 @@ ApplicationWindow {
 
     // ------------------------------------------------------------------
     // 覆盖层
+    //
+    // 这里刻意不用 Popup：Qt 6.9+ 的 Popup 会把自身钳制到窗口的"安全区"里，
+    // Android 上表现为整页向下偏移一个状态栏高度，且高度仍是整窗高度，
+    // 结果底部按钮被系统导航条压住（Popup 的 y 绑定会被位置器覆盖）。
+    // 直接用铺满窗口的 Item，几何完全由我们控制，insets 只在页面内部计算一次。
     // ------------------------------------------------------------------
-    Popup {
+    Rectangle {
         id: articlePopup
-        width: win.width
+        // 不要用 anchors.fill: parent —— 软键盘开关后 Qt 会把 contentItem 的高度
+        // 从"窗口高 - 底部安全区"改成"窗口高"（真机实测 758→806），贴满它的全屏层
+        // 会整体下移一个安全区。这里固定按窗口高度摆放。
+        y: -win.androidShift
+        width: parent.width
         height: win.height
-        modal: true
-        padding: 0
-        closePolicy: Popup.NoAutoClose
-        background: Rectangle { color: Theme.bg }
+        visible: false
+        z: 200
+        color: Theme.bg
+
+        readonly property bool opened: visible
+        function open() { visible = true }
+        function close() { visible = false }
+
+        MouseArea { anchors.fill: parent; onClicked: {} }
 
         ArticlePage {
             id: articlePage
@@ -760,17 +790,29 @@ ApplicationWindow {
             articlePage.articleData = article
             articlePage.reset()
             articlePopup.open()
+            // 官方新闻点开后拉全文；内置离线短文没有 remote 标记，直接用本地内容。
+            if (article && article.remote)
+                Content.loadArticleDetail(article)
         }
     }
 
-    Popup {
+    Rectangle {
         id: readerPopup
-        width: win.width
+        // 不要用 anchors.fill: parent —— 软键盘开关后 Qt 会把 contentItem 的高度
+        // 从"窗口高 - 底部安全区"改成"窗口高"（真机实测 758→806），贴满它的全屏层
+        // 会整体下移一个安全区。这里固定按窗口高度摆放。
+        y: -win.androidShift
+        width: parent.width
         height: win.height
-        modal: true
-        padding: 0
-        closePolicy: Popup.NoAutoClose
-        background: Rectangle { color: Theme.bg }
+        visible: false
+        z: 200
+        color: Theme.bg
+
+        readonly property bool opened: visible
+        function open() { visible = true }
+        function close() { visible = false }
+
+        MouseArea { anchors.fill: parent; onClicked: {} }
 
         ReaderPage {
             id: readerPage
@@ -787,14 +829,23 @@ ApplicationWindow {
         }
     }
 
-    Popup {
+    Rectangle {
         id: searchPopup
-        width: win.width
+        // 不要用 anchors.fill: parent —— 软键盘开关后 Qt 会把 contentItem 的高度
+        // 从"窗口高 - 底部安全区"改成"窗口高"（真机实测 758→806），贴满它的全屏层
+        // 会整体下移一个安全区。这里固定按窗口高度摆放。
+        y: -win.androidShift
+        width: parent.width
         height: win.height
-        modal: true
-        padding: 0
-        closePolicy: Popup.NoAutoClose
-        background: Rectangle { color: Theme.bg }
+        visible: false
+        z: 200
+        color: Theme.bg
+
+        readonly property bool opened: visible
+        function open() { visible = true }
+        function close() { visible = false }
+
+        MouseArea { anchors.fill: parent; onClicked: {} }
 
         SearchPage {
             id: searchPage
@@ -803,18 +854,30 @@ ApplicationWindow {
         }
     }
 
-    Popup {
+    Rectangle {
         id: settingsPopup
-        width: win.width
+        // 不要用 anchors.fill: parent —— 软键盘开关后 Qt 会把 contentItem 的高度
+        // 从"窗口高 - 底部安全区"改成"窗口高"（真机实测 758→806），贴满它的全屏层
+        // 会整体下移一个安全区。这里固定按窗口高度摆放。
+        y: -win.androidShift
+        width: parent.width
         height: win.height
-        modal: true
-        padding: 0
-        closePolicy: Popup.NoAutoClose
-        background: Rectangle { color: Theme.bg }
+        visible: false
+        z: 200
+        color: Theme.bg
+
+        readonly property bool opened: visible
+        function open() { visible = true }
+        function close() { visible = false }
+
+        MouseArea { anchors.fill: parent; onClicked: {} }
 
         SettingsPage {
             anchors.fill: parent
             onBackRequested: settingsPopup.close()
+            onLanguageSwitched: function(name) {
+                toast.show("已切换到" + name + "，内容正在重新加载", "success")
+            }
         }
     }
 
@@ -834,6 +897,9 @@ ApplicationWindow {
     }
 
     Component.onCompleted: {
+        // 恢复上次停留的 tab。--tab 参数由 C++ 在 load 之后覆写，仍然优先。
+        const saved = Settings.lastTab || "home"
+        win.currentTab = ["home", "read", "watch", "vocab"].indexOf(saved) >= 0 ? saved : "home"
         if (Tray.available)
             Tray.attach(win)
     }

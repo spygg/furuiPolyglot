@@ -83,6 +83,17 @@ Item {
             translateSentence(i, false)
     }
 
+    // 首页接口只返回摘要；打开文章后后台补齐官方全文，逐句卡片随之刷新。
+    Connections {
+        target: Content
+        function onArticleDetailReady(id, article) {
+            if (!articlePage.articleData || articlePage.articleData.id !== id)
+                return
+            articlePage.articleData = article
+            articlePage.reset()
+        }
+    }
+
     Connections {
         target: AppTranslate
         function onSentenceReady(requestId, source, translation, ok) {
@@ -105,16 +116,22 @@ Item {
         anchors.top: parent.top
         anchors.left: parent.left
         anchors.right: parent.right
-        height: Theme.titleBarHeight
+        // Android 全面屏：状态栏高度由 Java 侧回传，工具栏自己让出这一条，
+        // 否则「文章精读」和大标题会被状态栏盖住。
+        height: Theme.titleBarHeight + win.topInset
         color: Theme.surface
         border.width: 1
         border.color: Theme.line
         z: 2
 
         RowLayout {
-            anchors.fill: parent
+            anchors.top: parent.top
+            anchors.topMargin: win.topInset
+            anchors.left: parent.left
+            anchors.right: parent.right
             anchors.leftMargin: Theme.spaceSm
             anchors.rightMargin: Theme.spaceMd
+            height: Theme.titleBarHeight
             spacing: Theme.spaceSm
 
             Icon {
@@ -154,7 +171,8 @@ Item {
         anchors.bottom: parent.bottom
         anchors.left: parent.left
         anchors.right: parent.right
-        contentHeight: bodyColumn.implicitHeight + Theme.spaceLg
+        // 底部留出系统手势条/导航栏，长文最后一段不会被压住。
+        contentHeight: bodyColumn.implicitHeight + Theme.spaceLg + win.bottomInset
         clip: true
         flickableDirection: Flickable.VerticalFlick
         boundsBehavior: Flickable.StopAtBounds

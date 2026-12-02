@@ -1,32 +1,43 @@
 package cn.furui.french;
 
 import android.os.Bundle;
+import android.util.Log;
 
 import org.qtproject.qt.android.bindings.QtActivity;
 
 /**
  * 全面屏（edge-to-edge）设置：
  *   · 内容画到状态栏/刘海下面，状态栏与导航栏透明；
- *   · 状态栏/刘海、底部手势条高度回传给 QML，由 QML 给 header 与底部导航留白，
- *     所以这里不再用 decorFitsSystemWindows(true) 让系统整体下移内容；
- *   · 返回前台时（Qt 会重置 insets 相关 flag）重新应用一次。
+ *   · 状态栏/刘海、底部手势条高度回传给 QML，由 QML 给 header 与底部导航留白。
+ *
+ * 注意时机：Qt 会在 onCreate/onStart 里重新应用窗口属性，只在 onCreate 调用
+ * decorFitsSystemWindows(false) 会被覆盖（实测窗口仍是 app=720x1516、
+ * cutoutMode=never）。因此 onPostResume 里再补一次，那时 Qt 的初始化已经结束。
  *
  * 软键盘：本应用只有顶部搜索框需要输入，输入法覆盖底部不影响输入，
  * 因此关闭 decorFits 不会造成"输入框被键盘挡住"。
  */
 public class FuruiActivity extends QtActivity {
+    private static final String TAG = "FuruiActivity";
+
     @Override
     public void onCreate(Bundle savedInstanceState) {
+        // 必须早于 super.onCreate()：Qt 在那里面就要读窗口尺寸建 surface。
+        SystemUi.prepare(this);
         super.onCreate(savedInstanceState);
+        SystemUi.setup(this);
+    }
+
+    @Override
+    protected void onPostResume() {
+        super.onPostResume();
         SystemUi.setup(this);
     }
 
     @Override
     public void onWindowFocusChanged(boolean hasFocus) {
         super.onWindowFocusChanged(hasFocus);
-        if (hasFocus) {
-            // Qt 在恢复前台时可能重设窗口 flag，这里补一次透明状态栏
+        if (hasFocus)
             SystemUi.setup(this);
-        }
     }
 }

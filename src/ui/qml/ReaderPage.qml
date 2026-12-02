@@ -21,6 +21,22 @@ Item {
     signal backRequested()
     signal nextRequested()
 
+    // 朗读入口：没有语音引擎/语音包时给个提示，否则按钮点了毫无反应，用户以为坏了。
+    function speak(text) {
+        const t = (text || "").trim()
+        if (t.length === 0)
+            return
+        if (!Speech.available) {
+            AppTranslate.notify("本机没有可用的语音引擎，暂时无法朗读", "error")
+            return
+        }
+        if (!Speech.hasVoice) {
+            AppTranslate.notify("本机没有" + Settings.languageName + "语音包，请在系统设置里安装", "error")
+            return
+        }
+        Speech.speak(t)
+    }
+
     function isWordChar(ch) {
         const code = ch.charCodeAt(0)
         return (code >= 48 && code <= 57)
@@ -64,11 +80,13 @@ Item {
         const paragraphs = item.paragraphs || []
         let plain = ""
         for (let i = 0; i < paragraphs.length; ++i) {
+            // 法语包沿用 fr 键；其它语种统一用 t（原文），这里两种都认
+            const original = paragraphs[i].fr || paragraphs[i].t || ""
             paragraphModel.append({
-                "fr": paragraphs[i].fr || "",
+                "fr": original,
                 "zh": paragraphs[i].zh || ""
             })
-            plain += (plain.length > 0 ? "\n" : "") + (paragraphs[i].fr || "")
+            plain += (plain.length > 0 ? "\n" : "") + original
         }
         page.plainText = plain
         Settings.lastReadingId = item.id
@@ -177,7 +195,7 @@ Item {
                         if (Speech.speaking)
                             Speech.stop()
                         else
-                            Speech.speak(page.reading.plainText || "")
+                            page.speak(page.plainText || "")
                     }
                 }
             }
@@ -371,7 +389,8 @@ Item {
                             MouseArea {
                                 anchors.fill: parent
                                 cursorShape: Qt.IBeamCursor
-                                onClicked: {
+                                // 显式声明形参：Qt 6 已弃用往信号处理器里隐式注入 mouse 参数。
+                                onClicked: function(mouse) {
                                     const pos = frText.positionAt(mouse.x, mouse.y)
                                     const word = page.wordAt(frText.text, pos)
                                     if (word.length === 0)
@@ -422,7 +441,7 @@ Item {
                             id: paraMa
                             anchors.fill: parent
                             hoverEnabled: true
-                            onClicked: Speech.speak(model.fr)
+                            onClicked: page.speak(model.fr)
                         }
                     }
                 }
@@ -451,43 +470,107 @@ Item {
                         font.bold: true
                     }
 
-                    Flow {
+                    // 每行一个词：【播放键】上行「单词 + 音标」，下行「释义」。
+                    // 原来是 Flow 里的小药丸，单词、音标、释义全挤在窄胶囊里，
+                    // 长释义会把胶囊撑得很宽、相邻词又贴在一起，手机上几乎没法逐个看。
+                    Column {
                         width: parent.width
-                        spacing: Theme.px(8)
+                        spacing: Theme.px(6)
 
                         Repeater {
                             model: page.reading.vocab || []
-                            delegate: Rectangle {
-                                width: wordText.implicitWidth + Theme.px(20)
-                                height: Theme.px(38)
-                                radius: Theme.px(19)
-                                color: Theme.card
 
-                                Row {
-                                    anchors.centerIn: parent
-                                    spacing: Theme.px(6)
-                                    Text {
-                                        id: wordText
-                                        anchors.verticalCenter: parent.verticalCenter
-                                        text: modelData.w || ""
-                                        color: Theme.text
-                                        font.pixelSize: Theme.fontSm
-                                        font.bold: true
-                                    }
-                                    Text {
-                                        anchors.verticalCenter: parent.verticalCenter
-                                        text: modelData.m || ""
-                                        color: Theme.faintText
-                                        font.pixelSize: Theme.fontXs
+                            delegate: Rectangle {
+                                id: vocabRow
+                                width: parent.width
+                                height: Theme.px(58)
+                                radius: Theme.radiusSm
+                                color: rowHover.containsMouse ? Theme.cardAlt : Theme.card
+                                border.width: 1
+                                border.color: Theme.line
+
+                                // 行点击（查词）放在底层，播放键在上层，互不抢事件
+                                MouseArea {
+                                    id: rowHover
+                                    anchors.fill: parent
+                                    hoverEnabled: true
+                                    onClicked: {
+                                        const p = vocabRow.mapToItem(page, Theme.px(30), vocabRow.height)
+                                        wordPopup.show(modelData.w, p.x, p.y, page.wordSeq + 1)
+                                        page.wordSeq = page.wordSeq + 1
                                     }
                                 }
 
-                                MouseArea {
+                                RowLayout {
                                     anchors.fill: parent
-                                    onClicked: {
-                                        const p = wordText.mapToItem(page, 0, wordText.height)
-                                        wordPopup.show(modelData.w, p.x, p.y, page.wordSeq + 1)
-                                        page.wordSeq = page.wordSeq + 1
+                                    anchors.leftMargin: Theme.px(9)
+                                    anchors.rightMargin: Theme.spaceMd
+                                    spacing: Theme.spaceSm
+
+                                    // 播放键：点击朗读该词。按下/悬停时整颗变实心，
+                                    // 触摸屏上没有悬停反馈，按下变色是最直接的「已点中」提示。
+                                    Rectangle {
+                                        id: playBtn
+                                        Layout.preferredWidth: Theme.px(34)
+                                        Layout.preferredHeight: Theme.px(34)
+                                        Layout.alignment: Qt.AlignVCenter
+                                        radius: width / 2
+                                        color: playMa.pressed || playMa.containsMouse ? Theme.accent : Theme.accentSoft
+
+                                        Icon {
+                                            anchors.centerIn: parent
+                                            name: "speaker"
+                                            color: playMa.pressed || playMa.containsMouse ? Theme.bg : Theme.accent
+                                            implicitWidth: Theme.px(16)
+                                            implicitHeight: implicitWidth
+                                        }
+
+                                        MouseArea {
+                                            id: playMa
+                                            anchors.fill: parent
+                                            hoverEnabled: true
+                                            onClicked: page.speak(modelData.w)
+                                        }
+                                    }
+
+                                    ColumnLayout {
+                                        Layout.fillWidth: true
+                                        Layout.alignment: Qt.AlignVCenter
+                                        spacing: Theme.px(2)
+
+                                        RowLayout {
+                                            Layout.fillWidth: true
+                                            spacing: Theme.px(7)
+
+                                            Text {
+                                                text: modelData.w || ""
+                                                color: Theme.text
+                                                font.pixelSize: Theme.fontSm
+                                                font.bold: true
+                                                elide: Text.ElideRight
+                                                // 长词（petit-déjeuner / эксперимент）截断，别把音标挤没
+                                                Layout.maximumWidth: Theme.px(158)
+                                                Layout.preferredWidth: Math.min(implicitWidth, Theme.px(158))
+                                            }
+
+                                            Text {
+                                                readonly property string ipa: modelData.p || ""
+                                                Layout.fillWidth: true
+                                                visible: Settings.showPhonetic && ipa.length > 0
+                                                text: ipa.length > 0 ? "[" + ipa + "]" : ""
+                                                color: Theme.faintText
+                                                font.pixelSize: Theme.fontXs
+                                                elide: Text.ElideRight
+                                            }
+                                        }
+
+                                        Text {
+                                            Layout.fillWidth: true
+                                            text: modelData.m || ""
+                                            color: Theme.subText
+                                            font.pixelSize: Theme.fontXs
+                                            elide: Text.ElideRight
+                                        }
                                     }
                                 }
                             }

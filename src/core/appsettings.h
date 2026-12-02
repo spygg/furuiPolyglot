@@ -2,6 +2,7 @@
 
 #include <QObject>
 #include <QSettings>
+#include <QStringList>
 #include <QVariant>
 
 // Thin, strongly typed wrapper around QSettings.  Every setter emits a
@@ -42,6 +43,36 @@ public:
     QString lastTab() const { return m_lastTab; }
     void setLastTab(const QString &tab);
 
+    // 学习语言：fr / en / es / ar / ru。影响词库、朗读发音、CGTN 新闻源与内置短文，
+    // 生词本也按语种分开存（英语生词不该出现在法语词表里）。
+    QString learningLanguage() const { return m_language; }
+    void setLearningLanguage(const QString &code);
+    Q_PROPERTY(QString learningLanguage READ learningLanguage WRITE setLearningLanguage NOTIFY learningLanguageChanged)
+    // 报头品牌文字，如 CGTN FRANÇAIS / CGTN ENGLISH
+    Q_PROPERTY(QString languageBrand READ languageBrand NOTIFY learningLanguageChanged)
+    // 报头里 "CGTN" 后面那段字标
+    Q_PROPERTY(QString languageSuffix READ languageSuffix NOTIFY learningLanguageChanged)
+    // 当前语言的中文名，用于设置页与提示
+    Q_PROPERTY(QString languageName READ languageName NOTIFY learningLanguageChanged)
+    // 底部导航标签跟随学习语言，而不是固定中文。
+    Q_PROPERTY(QString navHome READ navHome NOTIFY learningLanguageChanged)
+    Q_PROPERTY(QString navRead READ navRead NOTIFY learningLanguageChanged)
+    Q_PROPERTY(QString navWatch READ navWatch NOTIFY learningLanguageChanged)
+    Q_PROPERTY(QString navVocab READ navVocab NOTIFY learningLanguageChanged)
+    QString navHome() const;
+    QString navRead() const;
+    QString navWatch() const;
+    QString navVocab() const;
+    static QStringList supportedLanguages();
+    static QString languageDisplayName(const QString &code);
+    static QString languageSuffixFor(const QString &code);
+    static QString languageBrandFor(const QString &code);
+    QString languageBrand() const { return languageBrandFor(m_language); }
+    QString languageSuffix() const { return languageSuffixFor(m_language); }
+    QString languageName() const { return languageDisplayName(m_language); }
+    // 在线翻译 / 词典需要 ISO 639-1 代码
+    Q_PROPERTY(QString languageCode READ learningLanguage NOTIFY learningLanguageChanged)
+
     bool autoCheckUpdate() const { return m_autoCheckUpdate; }
     void setAutoCheckUpdate(bool on);
 
@@ -74,6 +105,7 @@ signals:
     void showPhoneticChanged();
     void volumeChanged();
     void lastTabChanged();
+    void learningLanguageChanged();
     void vocabularyChanged();
     void autoCheckUpdateChanged();
     void lastCheckAtChanged();
@@ -98,6 +130,12 @@ private:
     QString m_youdaoSecret;
     QVariantMap m_readingProgress;
     QString m_lastReadingId;
+    QString m_language = QStringLiteral("fr");
+
+    // 生词按语种分键存放：法语沿用旧的 learn/vocabulary（老用户数据不丢），
+    // 其他语种用 learn/vocabulary/<code>。
+    QString vocabularyKey(const QString &code) const;
+    void loadVocabulary();
 
     QVariantMap readingProgressAll() const { return m_readingProgress; }
 

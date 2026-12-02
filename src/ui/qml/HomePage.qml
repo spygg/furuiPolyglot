@@ -10,7 +10,13 @@ Item {
     signal articleRequested(var article)
 
     property string activeCategory: "全部"
+    // 官方 CGTN 接口给出栏目（Accueil / Chine / Monde / Économie ...）时优先用它们；
+    // 离线或英文 RSS 模式下退回按文章分类自动生成。
+    readonly property bool remoteCategories: Content.categoryNames.length > 0
+    readonly property string currentCategory: remoteCategories ? Content.category : activeCategory
     property var categories: {
+        if (remoteCategories)
+            return Content.categoryNames
         const list = ["全部"]
         for (let i = 0; i < Content.articles.count; ++i) {
             const cat = Content.articles.get(i).category || ""
@@ -162,7 +168,7 @@ Item {
                         Text {
                             anchors.left: parent.left
                             anchors.right: parent.right
-                            text: heroCard.heroArticle() ? (heroCard.heroArticle().title || "") : "法语新闻，边读边学"
+                            text: heroCard.heroArticle() ? (heroCard.heroArticle().title || "") : Settings.languageName + "新闻，边读边学"
                             color: heroImage.visible ? "white" : Theme.text
                             font.pixelSize: Theme.px(22)
                             font.bold: true
@@ -245,14 +251,19 @@ Item {
                                 id: tabText
                                 anchors.verticalCenter: parent.verticalCenter
                                 text: modelData
-                                color: modelData === page.activeCategory ? Theme.text : Theme.faintText
-                                font.pixelSize: modelData === page.activeCategory ? Theme.fontLg : Theme.fontMd
-                                font.bold: modelData === page.activeCategory
+                                color: modelData === page.currentCategory ? Theme.text : Theme.faintText
+                                font.pixelSize: modelData === page.currentCategory ? Theme.fontLg : Theme.fontMd
+                                font.bold: modelData === page.currentCategory
                             }
                             MouseArea {
                                 anchors.fill: parent
                                 anchors.margins: -Theme.px(4)
-                                onClicked: page.activeCategory = modelData
+                                onClicked: {
+                                    if (page.remoteCategories)
+                                        Content.selectCategory(modelData)
+                                    else
+                                        page.activeCategory = modelData
+                                }
                             }
                         }
                     }
@@ -269,7 +280,8 @@ Item {
 
                 Repeater {
                     id: articleList
-                    model: page.activeCategory === "全部" ? Content.articles : filteredModel
+                    model: page.remoteCategories ? Content.articles
+                         : (page.activeCategory === "全部" ? Content.articles : filteredModel)
 
                     delegate: Item {
                         anchors.left: parent.left

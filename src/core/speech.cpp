@@ -4,6 +4,21 @@
 #include <QLocale>
 #include <QSettings>
 
+namespace {
+QLocale::Language wantedLanguage(const QString &code)
+{
+    if (code == QStringLiteral("en"))
+        return QLocale::English;
+    if (code == QStringLiteral("es"))
+        return QLocale::Spanish;
+    if (code == QStringLiteral("ar"))
+        return QLocale::Arabic;
+    if (code == QStringLiteral("ru"))
+        return QLocale::Russian;
+    return QLocale::French;
+}
+} // namespace
+
 Speech::Speech(QObject *parent)
     : QObject(parent)
 {
@@ -59,14 +74,72 @@ void Speech::setVoice(const QString &name)
                 break;
             }
         }
-        m_hasFrench = m_engine->locale().language() == QLocale::French;
+        m_hasVoice = m_engine->locale().language() == wantedLanguage(m_language);
     }
-    QSettings().setValue(QStringLiteral("speech/voice"), m_voice);
+    // 发音人按语种分别记住：法语选过的声音不该被英语覆盖
+    QSettings().setValue(QStringLiteral("speech/voice/%1").arg(m_language), m_voice);
+#endif
+    emit voiceChanged();
+}
+
+void Speech::setLanguage(const QString &code)
+{
+    if (m_language == code)
+        return;
+    m_language = code;
+#ifdef FURUI_HAVE_TTS
+    ensureEngine();
+    if (m_engine)
+        pickVoice();
 #endif
     emit voiceChanged();
 }
 
 #ifdef FURUI_HAVE_TTS
+void Speech::pickVoice()
+{
+    if (!m_engine)
+        return;
+    const QLocale::Language want = wantedLanguage(m_language);
+    const QString saved = QSettings().value(
+        QStringLiteral("speech/voice/%1").arg(m_language)).toString();
+    const QList<QVoice> list = m_engine->availableVoices();
+
+    bool chosen = false;
+    if (!saved.isEmpty()) {
+        for (const QVoice &voice : list) {
+            if (voice.name() == saved && voice.locale().language() == want) {
+                m_engine->setLocale(voice.locale());
+                m_engine->setVoice(voice);
+                m_voice = voice.name();
+                chosen = true;
+                break;
+            }
+        }
+    }
+    if (!chosen) {
+        for (const QVoice &voice : list) {
+            if (voice.locale().language() == want) {
+                m_engine->setLocale(voice.locale());
+                m_engine->setVoice(voice);
+                m_voice = voice.name();
+                chosen = true;
+                break;
+            }
+        }
+    }
+    if (!chosen)
+        m_voice = m_engine->voice().name();
+
+    m_hasVoice = m_engine->locale().language() == want;
+    if (!m_hasVoice) {
+        qInfo() << "[speech] 未找到" << m_language << "发音人，当前使用"
+                << m_engine->locale() << "；请在系统设置里安装对应语音包";
+    }
+    reloadVoices();
+    emit voiceChanged();
+}
+
 void Speech::ensureEngine()
 {
     if (m_engine)
@@ -88,40 +161,7 @@ void Speech::ensureEngine()
                 emit speakingChanged();
             });
 
-    reloadVoices();
-
-    // 优先用用户上次选的发音人；否则挑一个法语发音人；再退到系统默认。
-    const QString saved = QSettings().value(QStringLiteral("speech/voice")).toString();
-    const QList<QVoice> list = m_engine->availableVoices();
-    bool chosen = false;
-    if (!saved.isEmpty()) {
-        for (const QVoice &voice : list) {
-            if (voice.name() == saved) {
-                m_engine->setLocale(voice.locale());
-                m_engine->setVoice(voice);
-                m_voice = voice.name();
-                chosen = true;
-                break;
-            }
-        }
-    }
-    if (!chosen) {
-        for (const QVoice &voice : list) {
-            if (voice.locale().language() == QLocale::French) {
-                m_engine->setLocale(voice.locale());
-                m_engine->setVoice(voice);
-                m_voice = voice.name();
-                chosen = true;
-                break;
-            }
-        }
-    }
-    m_hasFrench = m_engine->locale().language() == QLocale::French;
-    if (!m_hasFrench) {
-        qInfo() << "[speech] 未找到法语发音人，当前使用" << m_engine->locale()
-                << "；请在系统设置里安装法语语音包";
-    }
-    emit voiceChanged();
+    pickVoice();
 }
 
 void Speech::reloadVoices()
@@ -129,14 +169,11 @@ void Speech::reloadVoices()
     m_voices.clear();
     if (!m_engine)
         return;
+    // 只暴露「正在学的这门语言」的发音人，避免列表里塞一堆用不上的语种
+    const QLocale::Language want = wantedLanguage(m_language);
     const QList<QVoice> list = m_engine->availableVoices();
     for (const QVoice &voice : list) {
-        // 只把法语和默认语音暴露给界面，避免一长串用不上的语种
-        if (voice.locale().language() == QLocale::French)
-            m_voices.append(voice.name());
-    }
-    if (m_voices.isEmpty()) {
-        for (const QVoice &voice : list)
+        if (voice.locale().language() == want)
             m_voices.append(voice.name());
     }
 }
@@ -151,7 +188,7 @@ void Speech::warmUp()
     // 一次极短的合成可以把 SAPI / Android TTS 的内核加载进内存，
     // 用户真正点「朗读」时就不用再等冷启动。
     if (m_engine->state() == QTextToSpeech::Ready
-            && m_engine->locale().language() == QLocale::French) {
+            && m_engine->locale().language() == wantedLanguage(m_language)) {
         m_engine->say(QStringLiteral("a"));
         m_engine->stop();
     }

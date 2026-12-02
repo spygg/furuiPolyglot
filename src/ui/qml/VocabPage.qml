@@ -626,11 +626,14 @@ Item {
                         anchors.horizontalCenter: parent.horizontalCenter
                         spacing: Theme.spaceSm
                         Text {
-                            text: page.queue.length > page.rIndex
-                                  ? "[" + (page.queue[page.rIndex].phonetic || "") + "]" : ""
+                            // 本地词典大多没有音标字段，若只判断开关，空音标会渲染成一对空方括号
+                            // "[]"，在真机上看着像乱码方块。必须同时判断内容非空。
+                            readonly property string ipa: page.queue.length > page.rIndex
+                                    ? (page.queue[page.rIndex].phonetic || "") : ""
+                            text: "[" + ipa + "]"
                             color: Theme.accent
                             font.pixelSize: Theme.fontSm
-                            visible: Settings.showPhonetic
+                            visible: Settings.showPhonetic && ipa.length > 0
                         }
                         Rectangle {
                             width: Theme.px(30); height: Theme.px(30); radius: Theme.px(15)
@@ -804,7 +807,9 @@ Item {
 
             Rectangle {
                 width: parent.width
-                height: Theme.px(120)
+                // 360x806 这类小屏上，题目卡 + 四个选项 + 操作按钮原本会顶到底部导航栏
+                // 底下（实测按钮压进导航条 12dp，点"下一题"会误触切换 tab），故收窄。
+                height: Theme.px(104)
                 radius: Theme.radiusLg
                 color: Theme.card
                 border.width: 1
@@ -833,7 +838,7 @@ Item {
                 model: page.quiz.length > page.qIndex ? page.quiz[page.qIndex].options : []
                 delegate: Rectangle {
                     width: page.width - 2 * Theme.spaceMd
-                    height: Theme.px(52)
+                    height: Theme.px(48)
                     radius: Theme.radiusMd
                     border.width: 1
                     border.color: {

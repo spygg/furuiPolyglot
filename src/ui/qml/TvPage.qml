@@ -57,8 +57,9 @@ Item {
                             spacing: Theme.spaceSm
 
                             Rectangle {
+                                id: thumb
                                 width: parent.width
-                                height: Theme.px(116)
+                                height: Theme.px(112)
                                 radius: Theme.radiusSm
                                 color: model.id === win.mediaId && win.mediaKind === "tv" ? "#4A1512" : Theme.cardAlt
                                 clip: true
@@ -69,13 +70,14 @@ Item {
                                     GradientStop { position: 1.0; color: Theme.cardAlt }
                                 }
 
-                                Text {
+                                // 没有海报图时不要用大号字母占位（看起来像图片加载失败），
+                                // 换成低透明度的电视图标，读起来是"有意的封面"。
+                                Icon {
                                     anchors.centerIn: parent
-                                    text: (model.name || "").slice(0, 2)
+                                    name: "tv"
                                     color: Theme.accent
-                                    font.pixelSize: Theme.px(38)
-                                    font.bold: true
-                                    opacity: 0.5
+                                    size: Theme.px(34)
+                                    opacity: 0.45
                                 }
 
                                 Rectangle {
@@ -94,6 +96,34 @@ Item {
                                         font.bold: true
                                     }
                                 }
+
+                                // 播放按钮放在封面右下角：卡片底部要留给标题/副标题，
+                                // 放在卡片角上会盖住副标题（手机上尤其明显）。
+                                Rectangle {
+                                    anchors.right: parent.right
+                                    anchors.bottom: parent.bottom
+                                    anchors.margins: Theme.spaceSm
+                                    width: Theme.px(34)
+                                    height: Theme.px(34)
+                                    radius: Theme.px(17)
+                                    color: Theme.accent
+                                    z: 2
+                                    Icon {
+                                        anchors.centerIn: parent
+                                        name: (model.id === win.mediaId && win.playing) ? "pause" : "play"
+                                        color: "white"
+                                        size: Theme.px(14)
+                                    }
+                                    MouseArea {
+                                        anchors.fill: parent
+                                        onClicked: {
+                                            if (model.id === win.mediaId && win.playing)
+                                                win.togglePlayback()
+                                            else
+                                                page.playRequested(model)
+                                        }
+                                    }
+                                }
                             }
 
                             Text {
@@ -110,33 +140,6 @@ Item {
                                 color: Theme.faintText
                                 font.pixelSize: Theme.fontXs
                                 elide: Text.ElideRight
-                            }
-                        }
-
-                        Rectangle {
-                            anchors.right: parent.right
-                            anchors.bottom: parent.bottom
-                            anchors.margins: Theme.spaceSm
-                            width: Theme.px(34)
-                            height: Theme.px(34)
-                            radius: Theme.px(17)
-                            color: Theme.accent
-                            // 整卡片的 MouseArea 在下面声明，z 更高才不会抢走播放按钮的点击
-                            z: 2
-                            Icon {
-                                anchors.centerIn: parent
-                                name: (model.id === win.mediaId && win.playing) ? "pause" : "play"
-                                color: "white"
-                                size: Theme.px(14)
-                            }
-                            MouseArea {
-                                anchors.fill: parent
-                                onClicked: {
-                                    if (model.id === win.mediaId && win.playing)
-                                        win.togglePlayback()
-                                    else
-                                        page.playRequested(model)
-                                }
                             }
                         }
 

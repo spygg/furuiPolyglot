@@ -49,7 +49,7 @@
 
 namespace {
 
-constexpr const char *kRepo = "spygg/furuifrench";
+constexpr const char *kRepo = "spygg/FuruiPolyglot";
 // 清单在仓库里的路径（CI 的 manifest job 与 tag.yml 都校验这一份）
 constexpr const char *kManifestPath = "src/version.json";
 // 单条清单最多等 8s：几个地址是并行发的，整体上限也就是这一个超时
@@ -1314,7 +1314,7 @@ void UpdateChecker::installUpdate()
         return;
     if (r == InstallResult::NeedPermission) {
         // 授权页已经打开了：给一句明确的下一步，比让用户对着系统提示猜要好
-        emit notice(QStringLiteral("请允许「福瑞法语」安装应用，然后再次点「安装更新」"));
+        emit notice(QStringLiteral("请允许「福瑞外语」安装应用，然后再次点「安装更新」"));
         return;
     }
     // 其它情况（ROM 没有安装器 / provider 异常等）：原因本身已经写清楚了

@@ -1,20 +1,31 @@
-# 福瑞法语 (furuiFrench)
+# 福瑞外语 (FuruiPolyglot)
 
-一款基于 Qt 6 / QML 的法语学习工具，界面风格参考 CGTN FRANÇAIS，支持 Windows 桌面与 Android。
+一款基于 Qt 6 / QML 的多语种学习工具，界面风格参考 CGTN，支持 Windows 桌面与 Android。
+
+可选学习语言：**法语 · 英语 · 西班牙语 · 阿拉伯语 · 俄语**（与 CGTN 官网语种一致）。
+切换语言后，内置分级短文、本地词库、朗读发音与新闻源会一起切换，生词本也按语种分开保存。
 
 ## 功能
 
-- **新闻阅读**：CGTN / France 24 法语频道实时新闻，图片 + 热榜（Les plus lus）
-- **点词翻译**：新闻正文点击查词、逐句翻译，边读新闻边学法语
-- **电视 / 广播**：法语 TV 直播与 Radio 电台，支持后台播放
-- **自动更新**：GitHub Releases 检查新版本，多镜像回退（raw.githubusercontent / jsdelivr / gh-proxy 等），Android 端支持应用内下载安装 APK
+- **多语种切换**：设置里一键切换学习语言，报头字标、词库、发音人、新闻源同步跟随
+- **每日阅读**：分级短文（A1–B2）双语对照，重点词汇逐条列出声标与释义，阅读进度自动保存
+- **新闻阅读**：CGTN / France 24 等对应语种实时新闻，图片 + 热榜（Les plus lus）
+- **点词翻译**：正文点词查义（本地词库优先、在线词典与机器翻译兜底）、逐句翻译
+- **生词本**：按间隔重复（Leitner）安排复习，支持闪卡背诵与四选一测验，按语种独立保存
+- **电视 / 广播**：CGTN 直播与电台，支持后台播放、多线路回退
+- **发音**：调用系统语音合成，优先匹配当前学习语言的发音人，离线毫秒级响应
+- **全面屏适配**：Android 边到边显示，系统栏深浅色跟随主题
+- **自动更新**：GitHub Releases 检查新版本，多镜像回退，Android 端支持应用内下载安装 APK
 
 ## 下载
 
-前往 [Releases](https://github.com/spygg/furuifrench/releases) 页面：
+前往 [Releases](https://github.com/spygg/FuruiPolyglot/releases) 页面：
 
 - Windows：`FuruiFrench-windows-x64.zip`（解压即用）
 - Android：`FuruiFrench-android-arm64-v8a.apk`（需允许安装未知来源应用）
+
+> 产物文件名仍沿用 `FuruiFrench`，Android 包名保持 `cn.furui.french`，
+> 这样老用户可以直接覆盖升级、不会丢数据。
 
 ## 从源码构建
 
@@ -80,11 +91,23 @@ bash src/scripts/build_macos.sh
 产物：`bin_macos/FuruiFrench.app` 与 `bin_macos/FuruiFrench-macos-x86_64.zip`。
 参数：`--qt <dir>`、`--clean`、`--no-zip`、`--no-deploy`。
 
+## 多语种数据
+
+| 内容 | 位置 |
+|---|---|
+| 语种列表与显示名 | `src/core/appsettings.cpp` |
+| 各语种短文 / 离线新闻 / RSS 源 | `src/core/data/i18n.json` |
+| 本地词典（法/英/西/阿/俄 → 中文） | `src/core/data/{fr,en,es,ar,ru}zh.json` |
+| 法语初始内容（短文、频道、视频） | `src/core/data/content.json` |
+
+新增语种需要：在 `AppSettings::supportedLanguages()` 注册、补一份 `i18n.json` 词条与
+对应词典，并在 `core.qrc` 里登记资源。
+
 ## 项目结构
 
 ```
 src/
-  core/       业务核心（HttpClient / UpdateChecker / AppSettings / Logger ...）
+  core/       业务核心（HttpClient / UpdateChecker / AppSettings / Translator / Speech ...）
   ui/qml/     QML 界面（手机端适配）
   platform/   平台层（android-qt6: Manifest / Activity / UpdateInstaller）
   scripts/    构建脚本

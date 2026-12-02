@@ -20,6 +20,9 @@ Item {
     }
     readonly property bool isPlaying: win.playing && win.mediaKind === "radio"
     readonly property bool isThis: page.current !== null && win.mediaId === page.current.id
+    // 手机竖屏（约 360dp）时 hero 卡横向很挤：唱盘与播放键缩小、标题降一号字，
+    // 否则 "CGTN Radio Français" 会被省略成 "CGTN …"。
+    readonly property bool narrow: width < Theme.px(420)
 
     Flickable {
         anchors.fill: parent
@@ -47,7 +50,7 @@ Item {
                     font.bold: true
                 }
                 Text {
-                    text: "法语电台直播 · 支持后台收听，拔耳机自动暂停"
+                    text: "CGTN 电台直播 · 支持后台收听，拔耳机自动暂停"
                     color: Theme.faintText
                     font.pixelSize: Theme.fontXs
                 }
@@ -89,8 +92,8 @@ Item {
 
                     // 唱盘
                     Item {
-                        Layout.preferredWidth: Theme.px(116)
-                        Layout.preferredHeight: Theme.px(116)
+                        Layout.preferredWidth: page.narrow ? Theme.px(88) : Theme.px(116)
+                        Layout.preferredHeight: Layout.preferredWidth
                         Layout.alignment: Qt.AlignVCenter
 
                         RotationAnimation on rotation {
@@ -170,8 +173,10 @@ Item {
                             Layout.fillWidth: true
                             text: page.current ? (page.current.name || "Radio") : "Radio"
                             color: "white"
-                            font.pixelSize: Theme.fontXl
+                            font.pixelSize: page.narrow ? Theme.fontLg : Theme.fontXl
                             font.bold: true
+                            wrapMode: Text.WordWrap
+                            maximumLineCount: 2
                             elide: Text.ElideRight
                         }
                         Text {
@@ -217,10 +222,10 @@ Item {
 
                     // 播放按钮
                     Rectangle {
-                        Layout.preferredWidth: Theme.px(52)
-                        Layout.preferredHeight: Theme.px(52)
+                        Layout.preferredWidth: page.narrow ? Theme.px(46) : Theme.px(52)
+                        Layout.preferredHeight: Layout.preferredWidth
                         Layout.alignment: Qt.AlignVCenter
-                        radius: Theme.px(26)
+                        radius: width / 2
                         color: page.isPlaying && page.isThis ? "#2EFFFFFF" : "#E8C583"
                         border.width: page.isPlaying && page.isThis ? 1 : 0
                         border.color: "#55FFFFFF"

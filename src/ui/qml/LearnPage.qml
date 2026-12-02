@@ -116,7 +116,7 @@ Item {
                 Text {
                     anchors.fill: parent
                     anchors.margins: Theme.spaceMd
-                    text: "1. 在新闻中点词查词、逐句翻译\n2. 收听 CGTN Radio Français 练听力\n3. 把生词保存到本地，随时复习"
+                    text: "1. 在新闻中点词查词、逐句翻译\n2. 收听 CGTN 电台直播练听力\n3. 把生词保存到本地，随时复习"
                     color: Theme.subText
                     font.pixelSize: Theme.fontSm
                     lineHeight: 1.7
@@ -194,7 +194,7 @@ Item {
                 anchors.left: parent.left
                 anchors.leftMargin: Theme.spaceMd
                 visible: AppTranslate.vocabulary.count === 0
-                text: "还没有生词，去首页读一篇法语新闻吧"
+                text: "还没有生词，去首页读一篇" + Settings.languageName + "新闻吧"
                 color: Theme.faintText
                 font.pixelSize: Theme.fontSm
             }

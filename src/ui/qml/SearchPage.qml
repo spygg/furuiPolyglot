@@ -87,7 +87,7 @@ Item {
                     anchors.rightMargin: Theme.px(10)
                     anchors.verticalCenter: parent.verticalCenter
                     text: page.query
-                    placeholderText: "搜索法语新闻 / 单词"
+                    placeholderText: "搜索" + Settings.languageName + "新闻 / 单词"
                     placeholderTextColor: Theme.faintText
                     color: Theme.text
                     font.pixelSize: Theme.fontMd
@@ -109,7 +109,13 @@ Item {
                 MouseArea {
                     anchors.fill: parent
                     anchors.margins: -Theme.px(6)
-                    onClicked: { field.text = ""; page.query = "" }
+                    // "取消"应该退出搜索页，而不是只清空输入框——原来只清空，
+                    // 用户点完还以为没反应（键盘收起、页面还在）。
+                    onClicked: {
+                        field.text = ""
+                        page.query = ""
+                        page.backRequested()
+                    }
                 }
             }
         }

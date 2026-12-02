@@ -101,7 +101,7 @@ if(ANDROID)
         QT_ANDROID_VERSION_CODE ${FURUI_ANDROID_VERSION_CODE}
         QT_ANDROID_MIN_SDK_VERSION 24
         QT_ANDROID_TARGET_SDK_VERSION 34
-        QT_ANDROID_APP_NAME "福瑞法语"
+        QT_ANDROID_APP_NAME "福瑞外语"
     )
 
     # Qt 的 libplugins_tls_qopensslbackend 只是壳，真正的 libssl_3.so / libcrypto_3.so

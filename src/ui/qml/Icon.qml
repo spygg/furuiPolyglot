@@ -130,15 +130,21 @@ Item {
                 break
 
             case "settings":
+                // 齿轮。之前是「圆圈 + 8 条放射线」，看起来就是个太阳，
+                // 首页右上角被误当成亮度/主题开关。改成方块齿 + 内外圈才认得出来。
+                for (var g = 0; g < 8; ++g) {
+                    ctx.save()
+                    ctx.translate(12, 12)
+                    ctx.rotate(g * Math.PI / 4)
+                    rr(-1.6, -10.4, 3.2, 3.6, 1.0)
+                    ctx.fill()
+                    ctx.restore()
+                }
                 ctx.beginPath()
-                ctx.arc(12, 12, 3.1, 0, Math.PI * 2)
+                ctx.arc(12, 12, 6.7, 0, Math.PI * 2)
                 ctx.stroke()
                 ctx.beginPath()
-                for (var i = 0; i < 8; ++i) {
-                    var a = i * Math.PI / 4
-                    ctx.moveTo(12 + Math.cos(a) * 6.4, 12 + Math.sin(a) * 6.4)
-                    ctx.lineTo(12 + Math.cos(a) * 8.6, 12 + Math.sin(a) * 8.6)
-                }
+                ctx.arc(12, 12, 2.8, 0, Math.PI * 2)
                 ctx.stroke()
                 break
 

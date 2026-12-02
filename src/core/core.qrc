@@ -1,7 +1,17 @@
 <RCC>
     <qresource prefix="/data">
         <file alias="content.json">data/content.json</file>
-        <file alias="frzh.json">data/frzh.json</file>
         <file alias="sources.json">data/sources.json</file>
+        <!-- 本地词库：<语种>zh.json，键为原文字形，值含音标 p / 释义 m / 例句 e -->
+        <file alias="frzh.json">data/frzh.json</file>
+        <file alias="enzh.json">data/enzh.json</file>
+        <file alias="eszh.json">data/eszh.json</file>
+        <file alias="arzh.json">data/arzh.json</file>
+        <file alias="ruzh.json">data/ruzh.json</file>
+        <!-- 非法语语种的内容包：分级短文 + 离线新闻 + RSS 源 -->
+        <file alias="content_en.json">data/content_en.json</file>
+        <file alias="content_es.json">data/content_es.json</file>
+        <file alias="content_ar.json">data/content_ar.json</file>
+        <file alias="content_ru.json">data/content_ru.json</file>
     </qresource>
 </RCC>

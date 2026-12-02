@@ -1,0 +1,294 @@
+{
+  "_comment": "英语学习内容包。readings 为分级短文（t=原文，zh=中文对照，vocab 为重点词汇）；articles 为离线新闻稿，保证断网时首页不空白；rss 为在线新闻源。",
+  "rss": [
+    {
+      "url": "https://www.cgtn.com/subscribe/rss/section/world.xml",
+      "source": "CGTN",
+      "limit": 10
+    },
+    {
+      "url": "https://www.france24.com/en/rss",
+      "source": "France 24",
+      "limit": 8
+    }
+  ],
+  "articles": [
+    {
+      "id": "a_en1",
+      "title": "World leaders agree on a new plan for clean energy",
+      "summary": "The agreement sets a shared target for renewable power and promises more funding for developing countries.",
+      "category": "环境",
+      "time": "2026-12-02 09:20",
+      "source": "CGTN English",
+      "image": "",
+      "sentences": [
+        "Delegates from more than forty countries met this week to discuss the future of clean energy.",
+        "The new plan asks every member to double its use of solar and wind power by 2035.",
+        "Developing countries will receive extra funding to modernise their electricity grids.",
+        "Environmental groups welcomed the target but said the timetable is still too slow."
+      ],
+      "translations": [
+        "来自四十多个国家的代表本周会面，讨论清洁能源的未来。",
+        "新计划要求每个成员到 2035 年把太阳能和风能的使用量翻倍。",
+        "发展中国家将获得额外资金，用于改造电网。",
+        "环保组织对目标表示欢迎，但认为时间表仍然太慢。"
+      ]
+    },
+    {
+      "id": "a_en2",
+      "title": "A museum opens its doors at midnight",
+      "summary": "The city's oldest museum is testing late-night opening hours to attract younger visitors.",
+      "category": "文化",
+      "time": "2026-12-01 18:05",
+      "source": "CGTN English",
+      "image": "",
+      "sentences": [
+        "For the first time in its history, the city museum stayed open until midnight.",
+        "Visitors walked through the galleries with small lamps instead of bright lights.",
+        "The museum hopes the experiment will bring in students and young professionals.",
+        "Tickets for the first night sold out within three hours."
+      ],
+      "translations": [
+        "这家市立博物馆历史上第一次开放到午夜。",
+        "参观者提着小灯穿行于展厅，而不是用明亮的灯光。",
+        "博物馆希望这项尝试能吸引学生和年轻上班族。",
+        "第一晚的门票在三小时内售罄。"
+      ]
+    },
+    {
+      "id": "a_en3",
+      "title": "Trains replace short flights on three routes",
+      "summary": "A new high-speed line cuts a four-hour journey to ninety minutes, and airlines are adjusting.",
+      "category": "交通",
+      "time": "2026-12-01 07:40",
+      "source": "CGTN English",
+      "image": "",
+      "sentences": [
+        "Three busy short-haul flight routes will be replaced by high-speed trains next spring.",
+        "The journey between the two cities will fall from four hours to ninety minutes.",
+        "Rail companies expect to carry twice as many passengers as the airlines did.",
+        "Tickets will be priced below the old flight fares for the first six months."
+      ],
+      "translations": [
+        "三条繁忙的短途航线将在明年春天由高铁取代。",
+        "两座城市之间的行程将从四小时缩短到九十分钟。",
+        "铁路公司预计客运量将是原先航空公司的两倍。",
+        "前六个月票价将低于此前的机票价格。"
+      ]
+    }
+  ],
+  "readings": [
+    {
+      "id": "r_en1",
+      "title": "A Morning in London",
+      "subtitle": "伦敦的清晨",
+      "summary": "从地铁到街角咖啡店，跟着一个普通的早晨走进伦敦。",
+      "level": "A1",
+      "category": "生活",
+      "minutes": 3,
+      "source": "每日英语阅读",
+      "paragraphs": [
+        {
+          "t": "It is seven o'clock in the morning. The sky is grey and the streets are still quiet. A baker opens the door of a small shop and puts warm bread on the shelf.",
+          "zh": "早上七点。天空灰蒙蒙的，街道还很安静。面包师打开小店的门，把热面包摆上货架。"
+        },
+        {
+          "t": "People walk to the underground station with coffee in their hands. They do not talk much. Everyone is thinking about the day ahead.",
+          "zh": "人们手里拿着咖啡走向地铁站。他们不太说话，每个人都在想接下来的一天。"
+        },
+        {
+          "t": "At eight, the city wakes up. Buses fill with students, and the shops turn on their lights. The morning is busy, but it is also calm.",
+          "zh": "八点，城市醒了过来。公交车里挤满学生，商店亮起灯。早晨很忙碌，但也很平静。"
+        }
+      ],
+      "vocab": [
+        {
+          "w": "baker",
+          "p": "ˈbeɪkə",
+          "m": "面包师"
+        },
+        {
+          "w": "quiet",
+          "p": "ˈkwaɪət",
+          "m": "安静的"
+        },
+        {
+          "w": "underground",
+          "p": "ˈʌndəɡraʊnd",
+          "m": "地铁"
+        },
+        {
+          "w": "ahead",
+          "p": "əˈhed",
+          "m": "在前的；将来的"
+        },
+        {
+          "w": "calm",
+          "p": "kɑːm",
+          "m": "平静的"
+        }
+      ]
+    },
+    {
+      "id": "r_en2",
+      "title": "The Train That Changed a Small Town",
+      "subtitle": "改变小镇的那趟列车",
+      "summary": "一条新铁路让安静的小镇通了车，也带来了新的生活。",
+      "level": "A2",
+      "category": "社会",
+      "minutes": 4,
+      "source": "每日英语阅读",
+      "paragraphs": [
+        {
+          "t": "Twenty years ago, very few people visited Greenfield. The town had one school, two shops and a bus that came twice a day. Most young people left as soon as they finished school.",
+          "zh": "二十年前，很少有人来格林菲尔德。小镇只有一所学校、两家商店，以及一天两班的公交。大多数年轻人一毕业就离开了。"
+        },
+        {
+          "t": "Then the railway arrived. A new line connected the town to the capital, and the journey took only fifty minutes. At first, people did not believe it would change anything.",
+          "zh": "后来铁路来了。一条新线路把小镇和首都连起来，车程只要五十分钟。一开始，人们并不相信这会带来什么改变。"
+        },
+        {
+          "t": "But within three years, the town had a new library, a medical centre and four cafés. Some people who grew up there came back to open small businesses.",
+          "zh": "但三年之内，小镇有了新图书馆、医疗中心和四家咖啡馆。一些在这里长大的人回来开了小店。"
+        },
+        {
+          "t": "The mayor says the train did not only bring visitors. It gave people a reason to stay.",
+          "zh": "镇长说，火车带来的不只是游客，它让人们有了留下来的理由。"
+        }
+      ],
+      "vocab": [
+        {
+          "w": "railway",
+          "p": "ˈreɪlweɪ",
+          "m": "铁路"
+        },
+        {
+          "w": "connect",
+          "p": "kəˈnekt",
+          "m": "连接"
+        },
+        {
+          "w": "journey",
+          "p": "ˈdʒɜːni",
+          "m": "旅程"
+        },
+        {
+          "w": "mayor",
+          "p": "meə",
+          "m": "市长；镇长"
+        },
+        {
+          "w": "reason",
+          "p": "ˈriːzn",
+          "m": "理由"
+        }
+      ]
+    },
+    {
+      "id": "r_en3",
+      "title": "Why Small Shops Are Coming Back",
+      "subtitle": "小店为什么会回来",
+      "summary": "在网购时代，街角小店反而重新热闹起来，原因并不只是怀旧。",
+      "level": "B1",
+      "category": "经济",
+      "minutes": 5,
+      "source": "每日英语阅读",
+      "paragraphs": [
+        {
+          "t": "For many years, economists predicted that small shops would disappear. Online shopping was cheaper, faster and open all night. Yet in many cities, the number of small shops has started to rise again.",
+          "zh": "多年来，经济学家预测小店会消失。网购更便宜、更快捷，而且整夜营业。然而在许多城市，小店的数量又开始上升。"
+        },
+        {
+          "t": "One reason is that customers are tired of waiting. When something breaks, they want to speak to a person who can solve the problem now, not next week. Small shops sell advice as much as products.",
+          "zh": "一个原因是顾客不愿再等。东西坏了，他们想找个人当场解决问题，而不是等到下周。小店卖的不只是商品，还有建议。"
+        },
+        {
+          "t": "Another reason is cost. Rents in city centres have fallen, while the price of delivering a single parcel has gone up. For many products, it is now cheaper to sell them in a shop than to send them across the country.",
+          "zh": "另一个原因是成本。市中心租金下降，而单件包裹的配送成本上升。对很多商品来说，在店里卖比寄往全国更便宜。"
+        },
+        {
+          "t": "None of this means that online shopping will disappear. It means the two are learning to live side by side.",
+          "zh": "这并不意味着网购会消失，而是两者正在学会共存。"
+        }
+      ],
+      "vocab": [
+        {
+          "w": "predict",
+          "p": "prɪˈdɪkt",
+          "m": "预测"
+        },
+        {
+          "w": "rise",
+          "p": "raɪz",
+          "m": "上升"
+        },
+        {
+          "w": "parcel",
+          "p": "ˈpɑːsl",
+          "m": "包裹"
+        },
+        {
+          "w": "rent",
+          "p": "rent",
+          "m": "租金"
+        },
+        {
+          "w": "side by side",
+          "p": "saɪd baɪ saɪd",
+          "m": "并排；共存"
+        }
+      ]
+    },
+    {
+      "id": "r_en4",
+      "title": "Does Your Language Shape How You Think?",
+      "subtitle": "语言会塑造思维吗",
+      "summary": "不同语言对时间、空间的描述差异，可能真的影响我们注意什么。",
+      "level": "B2",
+      "category": "科学",
+      "minutes": 5,
+      "source": "每日英语阅读",
+      "paragraphs": [
+        {
+          "t": "The idea that language shapes thought is one of the oldest questions in linguistics. For decades, most researchers treated it with suspicion, because early claims were exaggerated and hard to test.",
+          "zh": "语言塑造思维，是语言学中最古老的问题之一。几十年来，多数研究者对此持怀疑态度，因为早期的说法被夸大，且难以验证。"
+        },
+        {
+          "t": "New experiments have made the question respectable again. In one study, speakers of languages that describe positions in absolute terms, such as north and south, were much faster at remembering which direction they had come from.",
+          "zh": "新的实验让这个问题重新受到重视。在一项研究中，使用绝对方位词（如南、北）来描述位置的语言使用者，在记住自己来向时明显更快。"
+        },
+        {
+          "t": "The effects are small and specific. Language does not decide what we can think, but it does make some distinctions easier to notice than others.",
+          "zh": "这些影响很小，也很具体。语言并不决定我们能想什么，但它确实让某些区分更容易被注意到。"
+        }
+      ],
+      "vocab": [
+        {
+          "w": "linguistics",
+          "p": "lɪŋˈɡwɪstɪks",
+          "m": "语言学"
+        },
+        {
+          "w": "suspicion",
+          "p": "səˈspɪʃn",
+          "m": "怀疑"
+        },
+        {
+          "w": "exaggerate",
+          "p": "ɪɡˈzædʒəreɪt",
+          "m": "夸大"
+        },
+        {
+          "w": "absolute",
+          "p": "ˈæbsəluːt",
+          "m": "绝对的"
+        },
+        {
+          "w": "distinction",
+          "p": "dɪˈstɪŋkʃn",
+          "m": "区别"
+        }
+      ]
+    }
+  ]
+}

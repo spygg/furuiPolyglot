@@ -116,5 +116,5 @@ void TrayController::setNowPlaying(const QString &title, const QString &subtitle
     if (m_nowPlaying)
         m_nowPlaying->setText(text.isEmpty() ? QStringLiteral("未在播放") : text);
     if (m_tray)
-        m_tray->setToolTip(QStringLiteral("福瑞法语\n") + text);
+        m_tray->setToolTip(QStringLiteral("福瑞外语\n") + text);
 }

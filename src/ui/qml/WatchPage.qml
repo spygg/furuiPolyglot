@@ -13,10 +13,20 @@ Item {
         anchors.fill: parent
         currentIndex: win.watchTab
 
-        TvPage { onPlayRequested: page.playRequested(channel) }
-        LivePage { onPlayRequested: page.playRequested(channel) }
-        RadioPage { onPlayRequested: page.radioRequested(channel) }
-        VideoPage { onPlayRequested: page.playRequested(video) }
-        DocumentaryPage { onPlayRequested: page.playRequested(video) }
+        TvPage {
+            onPlayRequested: function(channel) { page.playRequested(channel) }
+        }
+        LivePage {
+            onPlayRequested: function(channel) { page.playRequested(channel) }
+        }
+        RadioPage {
+            onPlayRequested: function(channel) { page.radioRequested(channel) }
+        }
+        VideoPage {
+            onPlayRequested: function(video) { page.playRequested(video) }
+        }
+        DocumentaryPage {
+            onPlayRequested: function(video) { page.playRequested(video) }
+        }
     }
 }

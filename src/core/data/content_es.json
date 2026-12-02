@@ -1,0 +1,268 @@
+{
+  "_comment": "西班牙语学习内容包。结构同 content_en.json：readings 分级短文，articles 离线新闻，rss 在线源。",
+  "rss": [
+    {
+      "url": "https://www.france24.com/es/rss",
+      "source": "France 24",
+      "limit": 10
+    }
+  ],
+  "articles": [
+    {
+      "id": "a_es1",
+      "title": "Las ciudades apuestan por más árboles",
+      "summary": "Varios ayuntamientos plantan miles de árboles para bajar la temperatura en verano.",
+      "category": "环境",
+      "time": "2026-12-02 08:10",
+      "source": "CGTN Español",
+      "image": "",
+      "sentences": [
+        "Varias ciudades han comenzado un plan para plantar miles de árboles en los próximos tres años.",
+        "El objetivo es reducir la temperatura de los barrios más densos durante el verano.",
+        "Los expertos aseguran que un árbol adulto puede enfriar el aire tanto como cinco aparatos de aire acondicionado.",
+        "Los vecinos podrán pedir un árbol para la puerta de su casa."
+      ],
+      "translations": [
+        "多座城市已启动计划，将在未来三年种植数千棵树。",
+        "目标是降低夏季最密集街区的温度。",
+        "专家表示，一棵成年树的降温效果相当于五台空调。",
+        "居民可以为自己家门口申请一棵树。"
+      ]
+    },
+    {
+      "id": "a_es2",
+      "title": "El tren nocturno vuelve a Europa",
+      "summary": "Después de años de declive, los trenes nocturnos recuperan pasajeros y rutas.",
+      "category": "交通",
+      "time": "2026-12-01 19:30",
+      "source": "CGTN Español",
+      "image": "",
+      "sentences": [
+        "Los trenes nocturnos vuelven a circular entre las principales capitales europeas.",
+        "Muchos viajeros prefieren dormir durante el trayecto para ahorrar una noche de hotel.",
+        "Las compañías han renovado los vagones con cabinas más pequeñas pero más cómodas.",
+        "Los billetes para el próximo mes ya están casi agotados."
+      ],
+      "translations": [
+        "夜行列车重新在欧洲主要首都之间运行。",
+        "许多旅客宁愿在旅途中睡觉，以省下一晚住宿。",
+        "运营公司翻新了车厢，包间更小但更舒适。",
+        "下个月的车票已几乎售罄。"
+      ]
+    }
+  ],
+  "readings": [
+    {
+      "id": "r_es1",
+      "title": "Una mañana en Madrid",
+      "subtitle": "马德里的清晨",
+      "summary": "从面包店到地铁站，跟着一个普通的早晨走进马德里。",
+      "level": "A1",
+      "category": "生活",
+      "minutes": 3,
+      "source": "每日西语阅读",
+      "paragraphs": [
+        {
+          "t": "Son las siete de la mañana. Las calles están tranquilas y el cielo es azul. Una panadería abre sus puertas y huele a pan caliente.",
+          "zh": "早上七点。街道很安静，天空湛蓝。一家面包店开了门，飘出热面包的香味。"
+        },
+        {
+          "t": "La gente camina hacia el metro con un café en la mano. No hablan mucho. Todos piensan en el día que empieza.",
+          "zh": "人们手里拿着咖啡走向地铁。他们话不多，都在想即将开始的一天。"
+        },
+        {
+          "t": "A las ocho, la ciudad se despierta. Los autobuses se llenan de estudiantes y las tiendas encienden sus luces.",
+          "zh": "八点，城市醒来。公交车挤满学生，商店亮起灯。"
+        }
+      ],
+      "vocab": [
+        {
+          "w": "panadería",
+          "p": "panaðeˈɾia",
+          "m": "面包店"
+        },
+        {
+          "w": "tranquilo",
+          "p": "tɾaŋˈkilo",
+          "m": "安静的"
+        },
+        {
+          "w": "caliente",
+          "p": "kaˈljente",
+          "m": "热的"
+        },
+        {
+          "w": "despertar",
+          "p": "despeɾˈtaɾ",
+          "m": "醒来"
+        },
+        {
+          "w": "tienda",
+          "p": "ˈtjenda",
+          "m": "商店"
+        }
+      ]
+    },
+    {
+      "id": "r_es2",
+      "title": "El pueblo que recuperó su estación",
+      "subtitle": "重新拥有车站的小镇",
+      "summary": "一座小站关闭十年后又重新开放，小镇的生活随之改变。",
+      "level": "A2",
+      "category": "社会",
+      "minutes": 4,
+      "source": "每日西语阅读",
+      "paragraphs": [
+        {
+          "t": "Hace diez años, la estación de Villanueva cerró porque muy pocos viajeros la usaban. Los jóvenes se marchaban en autobús y no volvían.",
+          "zh": "十年前，比利亚努埃瓦的车站因为乘客太少而关闭。年轻人坐大巴离开，再也没回来。"
+        },
+        {
+          "t": "El año pasado, el gobierno decidió abrir de nuevo la línea. Ahora el viaje a la capital dura solo cuarenta minutos.",
+          "zh": "去年，政府决定重新开放这条线路。现在到首都只要四十分钟。"
+        },
+        {
+          "t": "En seis meses se abrieron una farmacia, dos bares y una escuela de música. Algunas familias han vuelto al pueblo.",
+          "zh": "半年内开了一家药店、两家酒吧和一所音乐学校。一些家庭回到了镇上。"
+        },
+        {
+          "t": "La alcaldesa dice que el tren no trae solo turistas: trae futuro.",
+          "zh": "女镇长说，火车带来的不只是游客，还有未来。"
+        }
+      ],
+      "vocab": [
+        {
+          "w": "estación",
+          "p": "estaˈθjon",
+          "m": "车站"
+        },
+        {
+          "w": "cerrar",
+          "p": "θeˈraɾ",
+          "m": "关闭"
+        },
+        {
+          "w": "viajero",
+          "p": "bjaˈxeɾo",
+          "m": "旅客"
+        },
+        {
+          "w": "alcaldesa",
+          "p": "alkalˈdesa",
+          "m": "女镇长；女市长"
+        },
+        {
+          "w": "futuro",
+          "p": "fuˈtuɾo",
+          "m": "未来"
+        }
+      ]
+    },
+    {
+      "id": "r_es3",
+      "title": "Por qué vuelven las tiendas pequeñas",
+      "subtitle": "小店为什么会回来",
+      "summary": "在网购时代，街角小店反而重新热闹起来。",
+      "level": "B1",
+      "category": "经济",
+      "minutes": 5,
+      "source": "每日西语阅读",
+      "paragraphs": [
+        {
+          "t": "Durante años, los economistas dijeron que las tiendas pequeñas desaparecerían. Comprar por internet era más barato y más rápido.",
+          "zh": "多年来，经济学家说小店会消失。网购更便宜也更快。"
+        },
+        {
+          "t": "Sin embargo, en muchas ciudades el número de tiendas ha vuelto a crecer. Una razón es que la gente está cansada de esperar: cuando algo se rompe, quiere hablar con alguien que lo arregle hoy.",
+          "zh": "然而在许多城市，商店数量又开始增长。原因之一是人们厌倦了等待：东西坏了，就想找个人今天修好。"
+        },
+        {
+          "t": "Otra razón es el precio. Los alquileres en el centro han bajado, mientras que enviar un paquete cuesta cada vez más.",
+          "zh": "另一个原因是价格。市中心租金下降，而寄一个包裹越来越贵。"
+        },
+        {
+          "t": "No significa que internet vaya a desaparecer: significa que las dos formas de comprar aprenden a convivir.",
+          "zh": "这并不意味着网购会消失，而是两种购物方式在学会共存。"
+        }
+      ],
+      "vocab": [
+        {
+          "w": "desaparecer",
+          "p": "desapaɾeˈθeɾ",
+          "m": "消失"
+        },
+        {
+          "w": "barato",
+          "p": "baˈɾato",
+          "m": "便宜的"
+        },
+        {
+          "w": "cansado",
+          "p": "kanˈsaðo",
+          "m": "疲倦的"
+        },
+        {
+          "w": "alquiler",
+          "p": "alkiˈleɾ",
+          "m": "租金"
+        },
+        {
+          "w": "convivir",
+          "p": "kombiˈβiɾ",
+          "m": "共存"
+        }
+      ]
+    },
+    {
+      "id": "r_es4",
+      "title": "El idioma que hablamos y lo que vemos",
+      "subtitle": "语言与我们所见的",
+      "summary": "不同语言描述颜色的方式不同，这可能改变我们注意什么。",
+      "level": "B2",
+      "category": "科学",
+      "minutes": 5,
+      "source": "每日西语阅读",
+      "paragraphs": [
+        {
+          "t": "Durante décadas, los lingüistas discutieron si el idioma cambia la manera de pensar. Las primeras teorías eran difíciles de comprobar y muchas veces exageradas.",
+          "zh": "几十年来，语言学家争论语言是否改变思维方式。早期理论难以验证，且常常夸大。"
+        },
+        {
+          "t": "Los experimentos recientes muestran efectos pequeños pero reales. Por ejemplo, las personas que distinguen dos palabras para el azul recuerdan mejor esa diferencia.",
+          "zh": "最近的实验显示出虽小却真实的影响。例如，用两个词区分蓝色的人更容易记住这一差别。"
+        },
+        {
+          "t": "El idioma no decide lo que podemos pensar, pero hace que algunas diferencias sean más fáciles de notar.",
+          "zh": "语言并不决定我们能想什么，但它让某些差异更容易被注意到。"
+        }
+      ],
+      "vocab": [
+        {
+          "w": "idioma",
+          "p": "iˈðjoma",
+          "m": "语言"
+        },
+        {
+          "w": "lingüista",
+          "p": "liŋˈgwista",
+          "m": "语言学家"
+        },
+        {
+          "w": "comprobar",
+          "p": "kompɾoˈβaɾ",
+          "m": "验证；核实"
+        },
+        {
+          "w": "diferencia",
+          "p": "difeˈɾenθja",
+          "m": "差别"
+        },
+        {
+          "w": "notar",
+          "p": "noˈtaɾ",
+          "m": "注意到"
+        }
+      ]
+    }
+  ]
+}

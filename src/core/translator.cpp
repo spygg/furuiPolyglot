@@ -30,17 +30,53 @@ QString cleanYoudaoText(QString text)
 Translator::Translator(AppSettings *settings, QObject *parent)
     : QObject(parent), m_settings(settings)
 {
+    m_language = m_settings->learningLanguage();
     m_vocabulary = new VariantListModel(this);
     loadDictionary();
-    syncVocabulary();
-    connect(m_settings, &AppSettings::vocabularyChanged, this, &Translator::syncVocabulary);
+    // 必须先把已存的生词灌进模型，再连信号。
+    // 原来这里直接调 syncVocabulary()，而它的方向是「模型 → 设置」，此时模型还是空的，
+    // 于是每次启动都会把磁盘上的生词清空回写——生词本等于从来没有真正持久化过
+    // （本次真机验收就是这么发现的：加词后重启，词全没了）。
+    m_vocabulary->setItems(m_settings->vocabulary());
+    connect(m_settings, &AppSettings::vocabularyChanged, this, [this] {
+        if (!m_reloading)
+            syncVocabulary();
+    });
+    // 换学习语言：词典、缓存、生词表一起换
+    connect(m_settings, &AppSettings::learningLanguageChanged, this, [this] {
+        setLanguage(m_settings->learningLanguage());
+    });
+}
+
+void Translator::setLanguage(const QString &code)
+{
+    if (code == m_language)
+        return;
+    m_language = code;
+    m_dictionary.clear();
+    loadDictionary();
+    // 缓存里是上一个语种的释义，必须清掉
+    m_wordCache.clear();
+    m_sentenceCache.clear();
+
+    m_reloading = true;
+    m_vocabulary->setItems(m_settings->vocabulary());
+    m_reloading = false;
+
+    bumpRevision();
+    emit languageChanged();
 }
 
 void Translator::loadDictionary()
 {
-    QFile file(QStringLiteral(":/data/frzh.json"));
-    if (!file.open(QIODevice::ReadOnly))
+    m_dictionary.clear();
+    const QString path = QStringLiteral(":/data/%1zh.json").arg(m_language);
+    QFile file(path);
+    if (!file.open(QIODevice::ReadOnly)) {
+        // 没有本地词库就只走在线查询，不能让整个查词功能哑掉
+        qInfo() << "[translate] 未找到本地词库" << path << "，改为全部在线查询";
         return;
+    }
     const QJsonDocument doc = QJsonDocument::fromJson(file.readAll());
     const QJsonObject root = doc.object();
     for (auto it = root.constBegin(); it != root.constEnd(); ++it) {
@@ -51,6 +87,7 @@ void Translator::loadDictionary()
         entry.example = obj.value(QStringLiteral("e")).toString();
         m_dictionary.insert(it.key(), entry);
     }
+    qInfo() << "[translate] 本地词库" << path << "条数" << m_dictionary.size();
 }
 
 QString Translator::normalizedWord(QString word) const
@@ -113,39 +150,68 @@ void Translator::lookupWord(const QString &word, int requestId)
         return;
     }
 
-    // 本地词典只有常用词；剩下的先问有道在线词典（国内直连、200ms 级），
-    // 查不到再走机器翻译。比一上来就整句翻译快，释义也更像词典。
-    lookupYoudaoDict(cleaned, requestId);
+    // 本地词典只有常用词；剩下的先问有道在线词典（法语/英语的词典质量可用，
+    // 西语/阿拉伯语/俄语那边覆盖很差，直接走机器翻译更稳）。
+    if (m_language == QStringLiteral("fr") || m_language == QStringLiteral("en"))
+        lookupYoudaoDict(cleaned, requestId);
+    else
+        onlineTranslate(cleaned, cleaned, requestId, true, cleaned);
 }
 
 void Translator::lookupYoudaoDict(const QString &word, int requestId)
 {
-    const QString url = QStringLiteral("https://dict.youdao.com/jsonapi?q=%1")
-                            .arg(HttpClient::urlEncode(word));
+    const QString url = QStringLiteral("https://dict.youdao.com/jsonapi?q=%1&le=%2")
+                            .arg(HttpClient::urlEncode(word), m_language);
     HttpClient::instance()->get(url, [this, word, requestId](const HttpClient::Reply &reply) {
         QString meaning;
-        if (reply.ok() && reply.json.contains(QStringLiteral("web_trans"))) {
-            const QVariantMap section = reply.json.value(QStringLiteral("web_trans"))
-                                            .toObject().toVariantMap();
-            const QVariantList groups = section.value(QStringLiteral("web-translation")).toList();
-            for (const QVariant &groupVar : groups) {
-                const QVariantList trans = groupVar.toMap().value(QStringLiteral("trans")).toList();
-                for (const QVariant &t : trans) {
-                    const QString value = cleanYoudaoText(t.toMap().value(QStringLiteral("value")).toString());
-                    if (!value.isEmpty()) {
-                        meaning = value;
-                        break;
+        QString phonetic;
+        if (reply.ok()) {
+            // 先用 ec（真正的词典释义）。之前只读 web_trans（网络释义），
+            // 于是 "les" 被解释成「生活事件量表」这种缩写条目、"portes" 变成「波茨」这种专名，
+            // 而它们的词频远低于常用词 —— 网络释义谁都能提交，质量不可控。
+            const QVariantMap ec = reply.json.value(QStringLiteral("ec")).toObject().toVariantMap();
+            for (const QVariant &wordVar : ec.value(QStringLiteral("word")).toList()) {
+                const QVariantMap wordObj = wordVar.toMap();
+                if (phonetic.isEmpty())
+                    phonetic = wordObj.value(QStringLiteral("usphone")).toString();
+                if (phonetic.isEmpty())
+                    phonetic = wordObj.value(QStringLiteral("ukphone")).toString();
+                for (const QVariant &trsVar : wordObj.value(QStringLiteral("trs")).toList()) {
+                    for (const QVariant &trVar : trsVar.toMap().value(QStringLiteral("tr")).toList()) {
+                        const QString value = cleanYoudaoText(
+                            trVar.toMap().value(QStringLiteral("l")).toMap()
+                                .value(QStringLiteral("i")).toString());
+                        if (!value.isEmpty())
+                            meaning += (meaning.isEmpty() ? QString() : QStringLiteral("；")) + value;
                     }
                 }
                 if (!meaning.isEmpty())
                     break;
+            }
+
+            // 词典里没有再退回网络释义，聊胜于无
+            if (meaning.isEmpty() && reply.json.contains(QStringLiteral("web_trans"))) {
+                const QVariantMap section = reply.json.value(QStringLiteral("web_trans"))
+                                                .toObject().toVariantMap();
+                for (const QVariant &groupVar : section.value(QStringLiteral("web-translation")).toList()) {
+                    for (const QVariant &t : groupVar.toMap().value(QStringLiteral("trans")).toList()) {
+                        const QString value = cleanYoudaoText(
+                            t.toMap().value(QStringLiteral("value")).toString());
+                        if (!value.isEmpty()) {
+                            meaning = value;
+                            break;
+                        }
+                    }
+                    if (!meaning.isEmpty())
+                        break;
+                }
             }
         }
 
         if (!meaning.isEmpty()) {
             QVariantMap result;
             result.insert(QStringLiteral("word"), word);
-            result.insert(QStringLiteral("phonetic"), QString());
+            result.insert(QStringLiteral("phonetic"), phonetic);
             result.insert(QStringLiteral("meaning"), meaning);
             result.insert(QStringLiteral("example"), QString());
             result.insert(QStringLiteral("source"), QStringLiteral("youdao"));
@@ -295,9 +361,9 @@ void Translator::issueOnlineRequest(int provider, const QString &text, const QSt
         const QString sign = QString::fromLatin1(
             QCryptographicHash::hash((appKey + input + salt + curtime + appSecret).toUtf8(),
                                      QCryptographicHash::Sha256).toHex());
-        const QString body = QStringLiteral("q=%1&from=fr&to=zh-CHS&appKey=%2&salt=%3&sign=%4&signType=v3&curtime=%5")
+        const QString body = QStringLiteral("q=%1&from=%6&to=zh-CHS&appKey=%2&salt=%3&sign=%4&signType=v3&curtime=%5")
                                  .arg(encoded, HttpClient::urlEncode(appKey),
-                                      salt, sign, curtime);
+                                      salt, sign, curtime, m_language);
         HttpClient::instance()->request(
             QStringLiteral("POST"), QStringLiteral("https://openapi.youdao.com/api"),
             body.toUtf8(),
@@ -308,13 +374,14 @@ void Translator::issueOnlineRequest(int provider, const QString &text, const QSt
     case MyMemory:
         // 免 key、国内可直连；单次最多 500 字节，句子足够用。
         HttpClient::instance()->get(
-            QStringLiteral("https://api.mymemory.translated.net/get?q=%1&langpair=fr%7Czh-CN").arg(encoded),
+            QStringLiteral("https://api.mymemory.translated.net/get?q=%1&langpair=%2%7Czh-CN")
+                .arg(encoded, m_language),
             callback, 8000);
         break;
     case LibreTranslate: {
         QJsonObject payload;
         payload.insert(QStringLiteral("q"), text);
-        payload.insert(QStringLiteral("source"), QStringLiteral("fr"));
+        payload.insert(QStringLiteral("source"), m_language);
         payload.insert(QStringLiteral("target"), QStringLiteral("zh-CN"));
         payload.insert(QStringLiteral("format"), QStringLiteral("text"));
         const QByteArray body = QJsonDocument(payload).toJson(QJsonDocument::Compact);
@@ -326,7 +393,8 @@ void Translator::issueOnlineRequest(int provider, const QString &text, const QSt
     case Google:
     default:
         HttpClient::instance()->get(
-            QStringLiteral("https://translate.googleapis.com/translate_a/single?client=gtx&sl=fr&tl=zh-CN&dt=t&q=%1").arg(encoded),
+            QStringLiteral("https://translate.googleapis.com/translate_a/single?client=gtx&sl=%2&tl=zh-CN&dt=t&q=%1")
+                .arg(encoded, m_language),
             callback, 6000);
         break;
     }

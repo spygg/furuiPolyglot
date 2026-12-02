@@ -47,6 +47,18 @@ public:
     Q_INVOKABLE int masteredCount() const;
     Q_INVOKABLE bool hasYoudaoCredentials() const;
 
+    // 让 QML 也能弹顶部提示条（signal 只能由 C++ emit，QML 侧只能调方法）
+    Q_INVOKABLE void notify(const QString &message, const QString &kind = QStringLiteral("info"))
+    {
+        emit notification(message, kind);
+    }
+
+    // 学习语言（fr/en/es/ar/ru）：换语言要换本地词库、清缓存、换生词表，
+    // 否则英语界面里会查出法语释义。
+    Q_PROPERTY(QString language READ language NOTIFY languageChanged)
+    QString language() const { return m_language; }
+    void setLanguage(const QString &code);
+
     // Split a paragraph into sentences for the per-sentence translation view.
     Q_INVOKABLE QStringList splitSentences(const QString &paragraph) const;
 
@@ -56,6 +68,7 @@ signals:
     void busyChanged();
     void notification(const QString &message, const QString &kind);
     void statsChanged();
+    void languageChanged();
 
 private:
     struct DictEntry {
@@ -88,4 +101,7 @@ private:
     int m_inFlight = 0;
     int m_revision = 0;
     bool m_syncing = false;
+    // 换语言时正在「设置 → 模型」方向重载，别让信号把它反向写回去
+    bool m_reloading = false;
+    QString m_language = QStringLiteral("fr");
 };
