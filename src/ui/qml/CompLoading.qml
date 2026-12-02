@@ -31,6 +31,8 @@ Item {
                     to: 360
                     duration: 900
                     loops: Animation.Infinite
+                    // 加载浮层隐藏后不要继续空转（首页默认就是隐藏状态）。
+                    running: root.visible
                 }
 
                 Rectangle {

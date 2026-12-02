@@ -26,6 +26,7 @@ ContentClient::ContentClient(QObject *parent)
 
 void ContentClient::load()
 {
+    m_loaded = true;
     m_loading = true;
     emit loadingChanged();
     setError(QString());
@@ -113,6 +114,10 @@ void ContentClient::setLanguage(const QString &code)
     if (m_language == code)
         return;
     m_language = code;
+
+    // 首次 load() 之前只记录语言，由 load() 一次性加载正确语种的数据。
+    if (!m_loaded)
+        return;
 
     // 回到该语种的内置集合，避免上一语种的新闻残留在列表里
     m_allArticles = bundledArticles();

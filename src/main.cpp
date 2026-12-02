@@ -14,6 +14,7 @@
 #include <QApplication>
 #include <QDateTime>
 #include <QGuiApplication>
+#include <QIcon>
 #include <QImage>
 #include <QMetaObject>
 #include <QQuickStyle>
@@ -79,6 +80,8 @@ int main(int argc, char *argv[])
     QCoreApplication::setOrganizationName(QStringLiteral(FURUI_FRENCH_ORG));
     QCoreApplication::setApplicationName(QStringLiteral(FURUI_FRENCH_NAME));
     QCoreApplication::setApplicationVersion(QStringLiteral(FURUI_FRENCH_VERSION));
+    // 无边框窗口需要显式设置图标；Windows 任务栏/Alt-Tab 也会用它。
+    app.setWindowIcon(QIcon(QStringLiteral(":/icons/app-256.png")));
 
     Logger::install();
     QQuickStyle::setStyle(QStringLiteral("Basic"));
@@ -89,6 +92,9 @@ int main(int argc, char *argv[])
     theme.setUiScale(settings.fontScale());
 
     ContentClient content;
+    // 先落定学习语言再加载：否则非法语用户启动时会先拉一轮法语 CGTN/RSS，
+    // 接着 setLanguage 又整轮重来，白白多一次网络与解析。
+    content.setLanguage(settings.learningLanguage());
     content.load();
 
     Translator translator(&settings);
@@ -99,7 +105,6 @@ int main(int argc, char *argv[])
 
     // 学习语言：发音人和内容源都要跟着换（词库由 Translator 自己监听设置变化）。
     speech.setLanguage(settings.learningLanguage());
-    content.setLanguage(settings.learningLanguage());
     QObject::connect(&settings, &AppSettings::learningLanguageChanged, &speech,
                      [&speech, &settings] { speech.setLanguage(settings.learningLanguage()); });
     QObject::connect(&settings, &AppSettings::learningLanguageChanged, &content,

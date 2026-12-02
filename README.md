@@ -96,12 +96,12 @@ bash src/scripts/build_macos.sh
 | 内容 | 位置 |
 |---|---|
 | 语种列表与显示名 | `src/core/appsettings.cpp` |
-| 各语种短文 / 离线新闻 / RSS 源 | `src/core/data/i18n.json` |
+| 各语种短文 / 离线新闻 / RSS 源 | `src/core/data/content_<code>.json` |
 | 本地词典（法/英/西/阿/俄 → 中文） | `src/core/data/{fr,en,es,ar,ru}zh.json` |
 | 法语初始内容（短文、频道、视频） | `src/core/data/content.json` |
 
-新增语种需要：在 `AppSettings::supportedLanguages()` 注册、补一份 `i18n.json` 词条与
-对应词典，并在 `core.qrc` 里登记资源。
+新增语种需要：在 `AppSettings::supportedLanguages()` 注册、补一份
+`content_<code>.json`（短文 / 离线新闻 / RSS 源）与对应词典，并在 `core.qrc` 里登记资源。
 
 ## 项目结构
 

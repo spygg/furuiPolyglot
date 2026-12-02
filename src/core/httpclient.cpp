@@ -210,6 +210,14 @@ private:
             return;
         QObject::disconnect(m_socket, nullptr, this, nullptr);
         m_socket->setParent(nullptr);
+#ifdef Q_OS_ANDROID
+        // Android 上 abort/析构 socket 会破坏事件分发器（见类注释），
+        // 只能脱离对象树后孤儿化，换来分发器存活。
+#else
+        // 桌面端没有这个问题：每个请求都新建 socket（Connection: close），
+        // 不释放的话浏览新闻图片会持续泄漏句柄和内存。
+        m_socket->deleteLater();
+#endif
         m_socket = nullptr;
     }
 

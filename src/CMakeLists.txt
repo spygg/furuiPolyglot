@@ -50,7 +50,20 @@ qt_add_executable(FuruiFrench WIN32
     ${FURUI_HEADERS}
     core/core.qrc
     ui/qml.qrc
+    platform/icons/icons.qrc
 )
+
+# Windows: 可执行文件图标与资源管理器/任务栏共用的窗口图标。
+# 图标同时嵌入 exe（app.rc）和 Qt 资源（icons.qrc），后者供 QApplication
+# 在无边框窗口上显式设置窗口图标。
+if(WIN32)
+    set(FURUI_WIN_ICON "${CMAKE_CURRENT_SOURCE_DIR}/platform/windows/app.ico")
+    set(FURUI_WIN_RC "${CMAKE_CURRENT_BINARY_DIR}/app.rc")
+    string(REPLACE "." "," FURUI_VERSION_COMMAS "${PROJECT_VERSION},0")
+    configure_file("${CMAKE_CURRENT_SOURCE_DIR}/platform/windows/app.rc.in"
+                   "${FURUI_WIN_RC}" @ONLY)
+    target_sources(FuruiFrench PRIVATE "${FURUI_WIN_RC}")
+endif()
 
 target_include_directories(FuruiFrench PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/core)
 
@@ -76,10 +89,14 @@ if(FURUI_HAVE_TTS)
 endif()
 
 option(FURUI_CONSOLE "Keep a console window on Windows (useful for diagnostics)" OFF)
-set_target_properties(FuruiFrench PROPERTIES
-    WIN32_EXECUTABLE ${FURUI_CONSOLE}
-    MACOSX_BUNDLE TRUE
-)
+# WIN32_EXECUTABLE 必须保持 TRUE（GUI 子系统），否则双击 exe 会弹出一个
+# 黑色控制台窗口；qt_add_executable 的 WIN32 关键字也会被这条覆盖。
+if(FURUI_CONSOLE)
+    set_target_properties(FuruiFrench PROPERTIES WIN32_EXECUTABLE FALSE)
+else()
+    set_target_properties(FuruiFrench PROPERTIES WIN32_EXECUTABLE TRUE)
+endif()
+set_target_properties(FuruiFrench PROPERTIES MACOSX_BUNDLE TRUE)
 
 # ---------------------------------------------------------------- Android ----
 if(ANDROID)

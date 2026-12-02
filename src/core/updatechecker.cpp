@@ -892,8 +892,8 @@ void UpdateChecker::startDownload(const QString &urlString, quint64 gen)
     m_attemptPath = path;
     m_downloadOffset = 0;
     m_downloadedBytes = 0;
-    if (m_expectedSize > 0)
-        m_totalBytes = m_expectedSize;
+    // 换线路重试时必须清掉上一条线路留下的总大小，否则进度会沿用旧值。
+    m_totalBytes = m_expectedSize;
 
     qInfo().noquote() << QStringLiteral("[update] 开始下载 %1 → %2").arg(urlString, path);
     setStage(QStringLiteral("downloading"));

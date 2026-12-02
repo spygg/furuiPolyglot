@@ -105,6 +105,9 @@ private:
     VariantListModel *m_radioChannels = nullptr;
     VariantListModel *m_searchResults = nullptr;
     bool m_loading = false;
+    // load() 之前 setLanguage() 只记录语言，不触发整轮刷新；避免启动时
+    // 先按默认法语加载一遍、再立刻切到用户语言重来。
+    bool m_loaded = false;
     QString m_lastError;
     QVariantList m_allArticles;
     QString m_language = QStringLiteral("fr");
