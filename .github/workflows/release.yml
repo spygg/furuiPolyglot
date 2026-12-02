@@ -14,10 +14,6 @@ on:
   push:
     tags:
       - 'v*'
-    # TEMP(ci-probe): throwaway branch used to iterate on the Linux packaging
-    # step without burning release tags. Remove once the pipeline is green.
-    branches:
-      - 'ci-probe'
   workflow_dispatch:
     inputs:
       tag:
