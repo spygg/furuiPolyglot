@@ -107,7 +107,9 @@ Item {
                     id: heroCard
                     anchors.left: parent.left
                     anchors.right: parent.right
-                    height: Theme.px(254)
+                    // 卡片高度要容得下「栏目/时间 + 3 行标题」，否则标题最后
+                    // 一行会被 clip 掉（之前 254 高只够 2 行多一点）。
+                    height: Theme.px(282)
                     radius: Theme.radiusLg
                     color: Theme.card
                     border.width: 1
@@ -139,7 +141,7 @@ Item {
                         anchors.right: parent.right
                         // 高度固定，不随加载状态变化：RoundedImage 的 sourceSize
                         // 依赖自身尺寸，若高度再依赖 imageStatus 会形成绑定循环。
-                        height: Theme.px(230)
+                        height: Theme.px(256)
                         source: {
                             const a = heroCard.heroArticle()
                             return a ? (a.image || "") : ""
@@ -151,7 +153,7 @@ Item {
                         anchors.bottom: heroImage.bottom
                         anchors.left: heroImage.left
                         anchors.right: heroImage.right
-                        height: Theme.px(90)
+                        height: Theme.px(130)
                         visible: heroImage.imageStatus === Image.Ready
                         gradient: Gradient {
                             orientation: Gradient.Vertical
@@ -163,7 +165,8 @@ Item {
                     Column {
                         id: column2
                         anchors.top: heroImage.bottom
-                        anchors.topMargin: -Theme.px(64)
+                        // 往上提，让 3 行标题完整落在图片/渐变范围内。
+                        anchors.topMargin: -Theme.px(116)
                         anchors.left: parent.left
                         anchors.right: parent.right
                         anchors.leftMargin: Theme.spaceMd
@@ -199,7 +202,32 @@ Item {
 
                     MouseArea {
                         anchors.fill: parent
+                        // 左右滑动切轮播：只在本区域横向拖动时生效，纵向手势仍交给
+                        // 外层 ListView 滚动。阈值取卡片宽度的 15%，避免轻点时误切。
+                        property real pressX: 0
+                        property bool swiped: false
+
+                        onPressed: function(mouse) {
+                            pressX = mouse.x
+                            swiped = false
+                        }
+                        onReleased: function(mouse) {
+                            const n = Math.min(5, page.heroItems.length)
+                            const dx = mouse.x - pressX
+                            if (n > 1 && Math.abs(dx) >= Math.max(Theme.px(40), width * 0.15)) {
+                                swiped = true
+                                if (dx < 0)
+                                    page.heroIndex = (page.heroIndex + 1) % n
+                                else
+                                    page.heroIndex = (page.heroIndex - 1 + n) % n
+                            }
+                        }
                         onClicked: {
+                            // 滑动结束后的 click 不再当作「打开文章」。
+                            if (swiped) {
+                                swiped = false
+                                return
+                            }
                             const a = heroCard.heroArticle()
                             if (a)
                                 page.articleRequested(a)

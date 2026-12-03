@@ -2,7 +2,10 @@
 
 #include <QCoreApplication>
 #include <QDebug>
+#include <QGuiApplication>
 #include <QMetaObject>
+#include <QScreen>
+#include <QTimer>
 
 #ifdef Q_OS_WIN
 #ifndef NOMINMAX
@@ -64,13 +67,26 @@ void jniAudioEvent(JNIEnv *, jclass, jint event)
     PlatformBridge::instance()->handleAudioEvent(int(event));
 }
 
-void jniInsets(JNIEnv *, jclass, jint topDp, jint bottomDp)
+void jniInsets(JNIEnv *, jclass, jint leftDp, jint topDp, jint rightDp, jint bottomDp)
 {
-    PlatformBridge::instance()->handleInsets(int(topDp), int(bottomDp));
+    PlatformBridge::instance()->handleInsets(int(leftDp), int(topDp),
+                                             int(rightDp), int(bottomDp));
 }
 
-constexpr const char *kAudioClass = "cn/furui/french/AudioFocusHelper";
-constexpr const char *kSystemUiClass = "cn/furui/french/SystemUi";
+void jniBookPicked(JNIEnv *env, jclass, jstring path)
+{
+    if (!path)
+        return;
+    const char *utf = env->GetStringUTFChars(path, nullptr);
+    const QString local = QString::fromUtf8(utf ? utf : "");
+    if (utf)
+        env->ReleaseStringUTFChars(path, utf);
+    PlatformBridge::instance()->handleBookPicked(local);
+}
+
+constexpr const char *kAudioClass = "com/polyglot/AudioFocusHelper";
+constexpr const char *kSystemUiClass = "com/polyglot/SystemUi";
+constexpr const char *kBookPickerClass = "com/polyglot/BookPicker";
 
 } // namespace
 #endif
@@ -103,13 +119,23 @@ void PlatformBridge::install()
     env.checkAndClearExceptions();
 
     static const JNINativeMethod uiMethods[] = {
-        { const_cast<char *>("nativeInsets"), const_cast<char *>("(II)V"),
+        { const_cast<char *>("nativeInsets"), const_cast<char *>("(IIII)V"),
           reinterpret_cast<void *>(&jniInsets) }
     };
     if (env.registerNativeMethods(kSystemUiClass, uiMethods, 1))
         qInfo() << "[platform] 已注册安全区回调";
     else
         qWarning() << "[platform] 注册安全区回调失败";
+    env.checkAndClearExceptions();
+
+    static const JNINativeMethod pickMethods[] = {
+        { const_cast<char *>("nativeBookPicked"), const_cast<char *>("(Ljava/lang/String;)V"),
+          reinterpret_cast<void *>(&jniBookPicked) }
+    };
+    if (env.registerNativeMethods(kBookPickerClass, pickMethods, 1))
+        qInfo() << "[platform] 已注册文件选择回调";
+    else
+        qWarning() << "[platform] 注册文件选择回调失败";
     env.checkAndClearExceptions();
 
     // onCreate 里的首次上报早于这里的注册，会被 UnsatisfiedLinkError 吞掉，
@@ -159,23 +185,135 @@ void PlatformBridge::handleAudioEvent(int event)
     }, Qt::QueuedConnection);
 }
 
-void PlatformBridge::handleInsets(int topDp, int bottomDp)
+void PlatformBridge::querySurfaceOffset(double &offsetTopDp, double &offsetLeftDp)
 {
-    QMetaObject::invokeMethod(this, [this, topDp, bottomDp] {
-        bool changed = false;
-        if (m_topInset != topDp) {
-            m_topInset = topDp;
-            changed = true;
+    offsetTopDp = 0;
+    offsetLeftDp = 0;
+#ifdef Q_OS_ANDROID
+    const QJniObject activity = QNativeInterface::QAndroidApplication::context();
+    if (!activity.isValid())
+        return;
+    QJniEnvironment env;
+    if (!env.isValid())
+        return;
+    JNIEnv *jni = env.jniEnv();
+    jclass actClass = jni->FindClass("android/app/Activity");
+    jclass winClass = actClass ? jni->FindClass("android/view/Window") : nullptr;
+    jclass viewClass = winClass ? jni->FindClass("android/view/View") : nullptr;
+    jmethodID getWindowM = actClass
+            ? jni->GetMethodID(actClass, "getWindow", "()Landroid/view/Window;") : nullptr;
+    jmethodID getDecorM = winClass
+            ? jni->GetMethodID(winClass, "getDecorView", "()Landroid/view/View;") : nullptr;
+    jmethodID findViewByIdM = viewClass
+            ? jni->GetMethodID(viewClass, "findViewById", "(I)Landroid/view/View;") : nullptr;
+    jmethodID locM = viewClass
+            ? jni->GetMethodID(viewClass, "getLocationOnScreen", "([I)V") : nullptr;
+    if (!getWindowM || !getDecorM || !findViewByIdM || !locM) {
+        jni->ExceptionClear();
+        return;
+    }
+    jobject windowObj = jni->CallObjectMethod(activity.object<jobject>(), getWindowM);
+    jobject decorObj = windowObj ? jni->CallObjectMethod(windowObj, getDecorM) : nullptr;
+    // DecorView 恒在全屏原点（frame 报全屏），被 ROM 下移的是内容层
+    // （android.R.id.content，Qt 表面挂在其里）——必须量它，不能用 DecorView。
+    jobject contentObj = decorObj
+            ? jni->CallObjectMethod(decorObj, findViewByIdM, 0x01020002) : nullptr;
+    if (jni->ExceptionCheck()) {
+        jni->ExceptionClear();
+        if (windowObj) jni->DeleteLocalRef(windowObj);
+        if (decorObj) jni->DeleteLocalRef(decorObj);
+        if (contentObj) jni->DeleteLocalRef(contentObj);
+        return;
+    }
+    jintArray loc = jni->NewIntArray(2);
+    if (loc) {
+        const jint init[2] = { 0, 0 };
+        jni->SetIntArrayRegion(loc, 0, 2, init);
+        jni->CallVoidMethod(contentObj ? contentObj : decorObj, locM, loc);
+        if (!jni->ExceptionCheck()) {
+            jint out[2] = { 0, 0 };
+            jni->GetIntArrayRegion(loc, 0, 2, out);
+            const double dpr = QGuiApplication::primaryScreen()
+                    ? QGuiApplication::primaryScreen()->devicePixelRatio() : 1.0;
+            const double ratio = dpr > 0 ? dpr : 1.0;
+            offsetTopDp = out[1] / ratio;
+            offsetLeftDp = out[0] / ratio;
+        } else {
+            jni->ExceptionClear();
         }
-        if (m_bottomInset != bottomDp) {
-            m_bottomInset = bottomDp;
-            changed = true;
+        jni->DeleteLocalRef(loc);
+    }
+    if (windowObj) jni->DeleteLocalRef(windowObj);
+    if (decorObj) jni->DeleteLocalRef(decorObj);
+    if (contentObj) jni->DeleteLocalRef(contentObj);
+#endif
+}
+
+void PlatformBridge::refreshInsets()
+{
+#ifdef Q_OS_ANDROID
+    // QML 在窗口就绪 / 尺寸变化时调用：重测表面偏移后重算安全区。
+    querySurfaceOffset(m_surfaceOffsetTop, m_surfaceOffsetLeft);
+    QMetaObject::invokeMethod(this, [this] {
+        const quint64 gen = ++m_insetGen;
+        QTimer::singleShot(80, this, [this, gen] {
+            if (gen != m_insetGen)
+                return;
+            applyInsets(gen);
+        });
+    }, Qt::QueuedConnection);
+#endif
+}
+
+void PlatformBridge::applyInsets(quint64 gen)
+{
+    if (gen != m_insetGen)
+        return;
+    // 表面被 ROM 下移的那截，底部必须补同等 inset 收回来（福瑞音乐同款），
+    // 否则按整窗高度定位的底栏溢出屏幕被裁。
+    int bottom = m_pendingBottom;
+    if (m_surfaceOffsetTop > 1.0)
+        bottom = qMax(bottom, int(qCeil(m_surfaceOffsetTop)));
+    int left = m_pendingLeft;
+    if (m_surfaceOffsetLeft > 1.0)
+        left = qMax(left, int(qCeil(m_surfaceOffsetLeft)));
+
+    bool changed = false;
+    if (m_leftInset != left)         { m_leftInset = left;         changed = true; }
+    if (m_topInset != m_pendingTop)  { m_topInset = m_pendingTop;  changed = true; }
+    if (m_rightInset != m_pendingRight) { m_rightInset = m_pendingRight; changed = true; }
+    if (m_bottomInset != bottom)     { m_bottomInset = bottom;     changed = true; }
+    if (changed) {
+        qInfo().noquote() << QStringLiteral("[platform] 安全区 left=%1 top=%2 right=%3 bottom=%4 dp (表面偏移 %5/%6)")
+                                 .arg(m_leftInset).arg(m_topInset)
+                                 .arg(m_rightInset).arg(m_bottomInset)
+                                 .arg(m_surfaceOffsetTop, 0, 'f', 1)
+                                 .arg(m_surfaceOffsetLeft, 0, 'f', 1);
+        emit insetsChanged();
+    }
+}
+
+void PlatformBridge::handleInsets(int leftDp, int topDp, int rightDp, int bottomDp)
+{
+    QMetaObject::invokeMethod(this, [this, leftDp, topDp, rightDp, bottomDp] {
+        // 异常值兜底（参考福瑞音乐）：真实系统栏不会吃掉大半屏，旋转过渡期
+        // WindowInsets 偶发虚高，整组丢弃比留一条大白边更安全。
+        if (leftDp + rightDp > 200 || topDp + bottomDp > 200) {
+            qWarning().noquote() << QStringLiteral("[platform] 安全区异常，丢弃 %1/%2/%3/%4")
+                                        .arg(leftDp).arg(topDp).arg(rightDp).arg(bottomDp);
+            return;
         }
-        if (changed) {
-            qInfo().noquote() << QStringLiteral("[platform] 安全区 top=%1dp bottom=%2dp")
-                                     .arg(m_topInset).arg(m_bottomInset);
-            emit insetsChanged();
-        }
+        // 去抖：Qt 窗口 attach / 旋转过渡期，同一帧内会连发两组安全区
+        // （top=40→0、left=40→0）。延迟一小段只应用最后一组，避免 QML
+        // 先把内容下移再弹回的视觉抖动；序号保证旧值不会覆盖新值。
+        m_pendingLeft = leftDp;
+        m_pendingTop = topDp;
+        m_pendingRight = rightDp;
+        m_pendingBottom = bottomDp;
+        // 同时重测表面偏移（旋转后 ROM 的下移量可能变化）。
+        querySurfaceOffset(m_surfaceOffsetTop, m_surfaceOffsetLeft);
+        const quint64 gen = ++m_insetGen;
+        QTimer::singleShot(80, this, [this, gen] { applyInsets(gen); });
     }, Qt::QueuedConnection);
 }
 
@@ -227,16 +365,61 @@ void PlatformBridge::applyWindowEffects(QObject *window, bool dark)
 #endif
 }
 
-void PlatformBridge::setLightSystemBars(bool light)
+void PlatformBridge::setLightSystemBars(bool light, unsigned int argb)
 {
 #ifdef Q_OS_ANDROID
     const QJniObject activity = QNativeInterface::QAndroidApplication::context();
     if (!activity.isValid())
         return;
+    QJniEnvironment env;
     QJniObject::callStaticMethod<void>(kSystemUiClass, "setLightSystemBars",
-                                       "(Landroid/content/Context;Z)V",
-                                       activity.object(), jboolean(light));
+                                       "(Landroid/content/Context;ZI)V",
+                                       activity.object(), jboolean(light),
+                                       jint(argb));
+    if (env.checkAndClearExceptions())
+        qWarning() << "[platform] setLightSystemBars JNI 调用抛出异常";
 #else
     Q_UNUSED(light)
+    Q_UNUSED(argb)
 #endif
+}
+
+void PlatformBridge::setKeepScreenOn(bool on)
+{
+#ifdef Q_OS_ANDROID
+    const QJniObject context = QNativeInterface::QAndroidApplication::context();
+    if (!context.isValid())
+        return;
+    QJniEnvironment env;
+    QJniObject::callStaticMethod<void>(kSystemUiClass, "setKeepScreenOn",
+                                       "(Landroid/content/Context;Z)V",
+                                       context.object(), jboolean(on));
+    if (env.checkAndClearExceptions())
+        qWarning() << "[platform] setKeepScreenOn JNI 调用抛出异常";
+#else
+    Q_UNUSED(on)
+#endif
+}
+
+void PlatformBridge::pickBookFile()
+{
+#ifdef Q_OS_ANDROID
+    const QJniObject context = QNativeInterface::QAndroidApplication::context();
+    if (!context.isValid())
+        return;
+    QJniEnvironment env;
+    QJniObject::callStaticMethod<void>(kBookPickerClass, "pick",
+                                       "(Landroid/content/Context;)V",
+                                       context.object());
+    if (env.checkAndClearExceptions())
+        qWarning() << "[platform] pickBookFile JNI 调用抛出异常";
+#endif
+}
+
+void PlatformBridge::handleBookPicked(const QString &path)
+{
+    // 回调来自 Android 主线程，排回 Qt 线程再发信号
+    QMetaObject::invokeMethod(this, [this, path] {
+        emit bookFilePicked(path);
+    }, Qt::QueuedConnection);
 }

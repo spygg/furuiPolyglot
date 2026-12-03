@@ -277,7 +277,7 @@
     {
       "id": "radio-fr",
       "name": "CGTN Radio Français",
-      "desc": "法语广播 · 适合听力练习",
+      "desc": "法语广播 · 北京时间 13:00–次日 07:00 直播",
       "url": "https://sk.cri.cn/frenchafrica.m3u8",
       "urls": [
         "https://sk.cri.cn/frenchafrica.m3u8",
@@ -288,17 +288,17 @@
       "id": "radio-en",
       "name": "CGTN Radio",
       "desc": "英语新闻广播 · 24h/24",
-      "url": "http://sk.cri.cn/am846.m3u8",
+      "url": "https://sk.cri.cn/am846.m3u8",
       "urls": [
-        "http://sk.cri.cn/am846.m3u8",
-        "https://sk.cri.cn/am846.m3u8"
+        "https://sk.cri.cn/am846.m3u8",
+        "http://sk.cri.cn/am846.m3u8"
       ]
     },
     {
       "id": "rfi-monde",
       "name": "RFI Monde",
       "desc": "法国国际广播 · 全球新闻",
-      "url": "http://live02.rfi.fr/rfimonde-96k.mp3",
+      "url": "https://rfimonde-96k.ice.infomaniak.ch/rfimonde-96k.mp3",
       "urls": [
         "https://rfimonde-96k.ice.infomaniak.ch/rfimonde-96k.mp3",
         "https://rfiafrique64k.ice.infomaniak.ch/rfiafrique-64.mp3"

@@ -7,14 +7,21 @@ Item {
     id: page
 
     property var reading: ({})
+    // 还没拿到条目（或传来的条目是 null）时统一折成空对象：header/footer 里
+    // 直接写 page.reading.xxx 会抛 TypeError: Cannot read property ... of null
+    readonly property var book: page.reading || ({})
     property string plainText: ""
     property bool showZh: true
     property real bodyScale: 1.0
     property int nextIndex: -1
     property int levelIndex: 0
     property int wordSeq: 2000
+    // 段落翻译用独立 requestId 段，避免和 ArticlePage 的逐句翻译串台
+    property int paraSeqBase: 500000
     property bool restoring: false
     property real pendingPct: 0
+    // 已发起过翻译请求的段落下标（ListView 回收重建时避免重复排队）
+    property var translateQueued: []
     // 让「已读完」等状态随阅读进度刷新
     readonly property var progressMap: Settings.readingProgressAll
 
@@ -71,11 +78,65 @@ Item {
         return text.slice(start, end).replace(/^['\u2019-]+|['\u2019-]+$/g, "")
     }
 
+    // 在线文章（UN 新闻）没有随包附带的中文，打开时逐段请求 B站翻译。
+    // requestId = paraSeqBase + 段落序号；译文回来后按序号回填。
+    function translateParagraph(index) {
+        const item = paragraphModel.get(index)
+        if (!item || !(item.fr || "").trim() || (item.zh || "").length > 0)
+            return
+        AppTranslate.translateSentence(item.fr, page.paraSeqBase + index)
+    }
+
+    function translateAllParagraphs() {
+        if (!page.reading || !page.book.remote)
+            return
+        // 名著动辄上千段：一开书就全量请求会把翻译队列排满、白烧配额。
+        // 长文本只在段落滚入视口时按需翻译（见 maybeTranslate）。
+        if (paragraphModel.count > 40)
+            return
+        for (let i = 0; i < paragraphModel.count; ++i)
+            page.translateParagraph(i)
+    }
+
+    // 段落滚入视口时按需翻译：书籍（remote 且没有随包中文）使用。
+    // 已请求过的段记在 translateQueued 里，避免 ListView 回收重建时重复排队。
+    function maybeTranslate(index) {
+        if (!page.reading || !page.book.remote)
+            return
+        const item = paragraphModel.get(index)
+        if (!item || item.h === true)
+            return
+        if (!(item.fr || "").trim() || (item.zh || "").length > 0)
+            return
+        if (page.translateQueued.indexOf(index) >= 0)
+            return
+        page.translateQueued.push(index)
+        AppTranslate.translateSentence(item.fr, page.paraSeqBase + index)
+    }
+
+    Connections {
+        target: AppTranslate
+        function onSentenceReady(requestId, source, translation, ok) {
+            if (requestId < page.paraSeqBase)
+                return
+            const index = requestId - page.paraSeqBase
+            if (index < 0 || index >= paragraphModel.count)
+                return
+            if (paragraphModel.get(index).fr !== source)
+                return
+            paragraphModel.set(index, {
+                "fr": source,
+                "zh": ok ? translation : ""
+            })
+        }
+    }
+
     function loadReading(item) {
         if (!item || !item.id)
             return
         page.reading = item
         page.showZh = true
+        page.translateQueued = []
         paragraphModel.clear()
         const paragraphs = item.paragraphs || []
         let plain = ""
@@ -84,11 +145,15 @@ Item {
             const original = paragraphs[i].fr || paragraphs[i].t || ""
             paragraphModel.append({
                 "fr": original,
-                "zh": paragraphs[i].zh || ""
+                "zh": paragraphs[i].zh || "",
+                // 名著里的章节标题：不当卡片、不翻译，只做加粗分隔
+                "h": paragraphs[i].h === true
             })
             plain += (plain.length > 0 ? "\n" : "") + original
         }
         page.plainText = plain
+        // UN 在线文章逐段补中文；本地短文已有对照，不触发翻译。
+        page.translateAllParagraphs()
         Settings.lastReadingId = item.id
         // 找到下一篇
         page.nextIndex = -1
@@ -110,15 +175,15 @@ Item {
     }
 
     function saveProgress(force) {
-        if (page.restoring || !page.reading.id)
+        if (page.restoring || !page.book.id)
             return
         const max = Math.max(1, scroll.contentHeight - scroll.height)
         let pct = Math.round(Math.max(0, Math.min(1, scroll.contentY / max)) * 100)
         if (scroll.contentY + scroll.height > scroll.contentHeight - Theme.px(120))
             pct = 100
-        const old = Settings.readingProgress(page.reading.id)
+        const old = Settings.readingProgress(page.book.id)
         if (force || Math.abs(pct - old) >= 2 || (pct === 100 && old !== 100))
-            Settings.setReadingProgress(page.reading.id, pct)
+            Settings.setReadingProgress(page.book.id, pct)
     }
 
     ListModel { id: paragraphModel }
@@ -134,7 +199,7 @@ Item {
         anchors.top: parent.top
         anchors.left: parent.left
         anchors.right: parent.right
-        height: Theme.titleBarHeight + win.topInset
+        height: Theme.titleBarHeight + win.headerInset
         color: Theme.surface
         z: 3
 
@@ -148,7 +213,7 @@ Item {
 
         RowLayout {
             anchors.top: parent.top
-            anchors.topMargin: win.topInset
+            anchors.topMargin: win.headerInset
             anchors.left: parent.left
             anchors.right: parent.right
             anchors.leftMargin: Theme.spaceSm
@@ -169,7 +234,7 @@ Item {
 
             Text {
                 Layout.fillWidth: true
-                text: page.reading.title || "阅读"
+                text: page.book.title || "阅读"
                 color: Theme.text
                 font.pixelSize: Theme.fontMd
                 font.bold: true
@@ -249,16 +314,27 @@ Item {
     }
 
     // ---------------------------------------------------------------- article
-    Flickable {
+    // 虚拟化：名著段落数可达上千，原来用 Flickable + Repeater，每段一个 TextEdit，
+    // 真机开一本 700 段的书要好几秒才布局完。改用 ListView 只实例化视口附近的段落。
+    ListView {
         id: scroll
         anchors.top: toolbar.bottom
         anchors.bottom: bottomBar.top
         anchors.left: parent.left
         anchors.right: parent.right
-        contentHeight: bodyColumn.implicitHeight + Theme.spaceLg * 2
         clip: true
-        flickableDirection: Flickable.VerticalFlick
+        model: paragraphModel
+        spacing: Theme.spaceMd
+        topMargin: Theme.spaceLg
+        bottomMargin: Theme.spaceLg
+        leftMargin: Theme.spaceLg
+        rightMargin: Theme.spaceLg
+        // 上下各预留一屏，快速滑动时不至于白屏
+        cacheBuffer: Theme.px(1600)
         boundsBehavior: Flickable.StopAtBounds
+        flickableDirection: Flickable.VerticalFlick
+
+        readonly property int bodyWidth: Math.max(0, width - leftMargin - rightMargin)
 
         onMovementEnded: saveTimer.restart()
         onContentYChanged: if (!page.restoring) saveTimer.restart()
@@ -284,14 +360,11 @@ Item {
             onTriggered: page.restoring = false
         }
 
-        Column {
-            id: bodyColumn
-            anchors.left: parent.left
-            anchors.right: parent.right
-            anchors.margins: Theme.spaceLg
+        // 标题区
+        header: Column {
+            width: scroll.bodyWidth
             spacing: Theme.spaceMd
 
-            // 标题区
             Column {
                 width: parent.width
                 spacing: Theme.px(8)
@@ -302,10 +375,10 @@ Item {
                         width: Theme.px(42)
                         height: Theme.px(21)
                         radius: Theme.px(5)
-                        color: Theme.levelColor(page.reading.level)
+                        color: Theme.levelColor(page.book.level)
                         Text {
                             anchors.centerIn: parent
-                            text: page.reading.level || ""
+                            text: page.book.level || ""
                             color: "white"
                             font.pixelSize: Theme.px(11)
                             font.bold: true
@@ -313,7 +386,7 @@ Item {
                     }
                     Text {
                         anchors.verticalCenter: parent.verticalCenter
-                        text: (page.reading.category || "") + "  ·  " + (page.reading.minutes || 3) + " min"
+                        text: (page.book.category || "") + "  ·  " + (page.book.minutes || 3) + " min"
                         color: Theme.faintText
                         font.pixelSize: Theme.fontXs
                     }
@@ -321,7 +394,7 @@ Item {
 
                 Text {
                     width: parent.width
-                    text: page.reading.title || ""
+                    text: page.book.title || ""
                     color: Theme.text
                     font.pixelSize: Theme.px(27)
                     font.bold: true
@@ -331,7 +404,8 @@ Item {
 
                 Text {
                     width: parent.width
-                    text: page.reading.subtitle || ""
+                    visible: (page.book.subtitle || "").length > 0
+                    text: page.book.subtitle || ""
                     color: Theme.subText
                     font.pixelSize: Theme.fontMd
                     wrapMode: Text.WordWrap
@@ -339,7 +413,7 @@ Item {
 
                 Text {
                     width: parent.width
-                    text: "点按单词查释义，左侧喇叭可朗读整段"
+                    text: (page.book.book ? "逐段对照 · 点词查义 · 滑动时自动补译文" : "点按单词查释义，左侧喇叭可朗读整段")
                     color: Theme.faintText
                     font.pixelSize: Theme.fontXs
                     font.italic: true
@@ -351,101 +425,138 @@ Item {
                     color: Theme.line
                 }
             }
+        }
 
-            // 段落
-            Repeater {
-                model: paragraphModel
-                delegate: Rectangle {
-                    id: card
-                    width: bodyColumn.width
-                    height: cardColumn.implicitHeight + Theme.spaceLg
-                    radius: Theme.radiusLg
-                    color: Theme.card
-                    border.width: 1
-                    border.color: Theme.line
+        delegate: Item {
+            id: paraItem
+            width: scroll.bodyWidth
+            height: model.h === true ? headingText.implicitHeight + Theme.spaceMd
+                                     : card.height
 
-                    Column {
-                        id: cardColumn
-                        anchors.left: parent.left
-                        anchors.right: parent.right
-                        anchors.margins: Theme.spaceMd
-                        anchors.verticalCenter: parent.verticalCenter
-                        spacing: Theme.px(10)
+            // 章节标题：只加粗放大，不套卡片，读起来像书里的分隔
+            Text {
+                id: headingText
+                visible: model.h === true
+                width: parent.width
+                topPadding: Theme.spaceSm
+                text: model.fr || ""
+                color: Theme.text
+                font.pixelSize: Theme.px(21)
+                font.bold: true
+                wrapMode: Text.WordWrap
+            }
 
-                        TextEdit {
-                            id: frText
-                            // 右侧给「朗读本段」按钮留位，避免长句被按钮压住
-                            width: parent.width - Theme.px(34)
-                            text: model.fr
-                            readOnly: true
-                            wrapMode: TextEdit.Wrap
-                            color: Theme.text
-                            font.pixelSize: Theme.font(17) * page.bodyScale
-                            selectByMouse: false
-                            selectionColor: Theme.accentSoft
-                            selectedTextColor: Theme.text
-                            height: contentHeight
+            Rectangle {
+                id: card
+                visible: model.h !== true
+                width: parent.width
+                height: cardColumn.implicitHeight + Theme.spaceLg
+                radius: Theme.radiusLg
+                color: Theme.card
+                border.width: 1
+                border.color: Theme.line
 
-                            MouseArea {
-                                anchors.fill: parent
-                                cursorShape: Qt.IBeamCursor
-                                // 显式声明形参：Qt 6 已弃用往信号处理器里隐式注入 mouse 参数。
-                                onClicked: function(mouse) {
-                                    const pos = frText.positionAt(mouse.x, mouse.y)
-                                    const word = page.wordAt(frText.text, pos)
-                                    if (word.length === 0)
-                                        return
-                                    const p = frText.mapToItem(page, mouse.x, mouse.y)
-                                    page.wordSeq = page.wordSeq + 1
-                                    wordPopup.show(word, p.x, p.y + frText.font.pixelSize + Theme.px(6),
-                                                   page.wordSeq)
-                                }
+                Column {
+                    id: cardColumn
+                    anchors.left: parent.left
+                    anchors.right: parent.right
+                    anchors.margins: Theme.spaceMd
+                    anchors.verticalCenter: parent.verticalCenter
+                    spacing: Theme.px(10)
+
+                    TextEdit {
+                        id: frText
+                        // 右侧给「朗读本段」按钮留位，避免长句被按钮压住
+                        width: parent.width - Theme.px(34)
+                        text: model.fr
+                        readOnly: true
+                        wrapMode: TextEdit.Wrap
+                        color: Theme.text
+                        font.pixelSize: Theme.font(17) * page.bodyScale
+                        selectByMouse: false
+                        selectionColor: Theme.accentSoft
+                        selectedTextColor: Theme.text
+                        height: contentHeight
+
+                        MouseArea {
+                            anchors.fill: parent
+                            cursorShape: Qt.IBeamCursor
+                            // 显式声明形参：Qt 6 已弃用往信号处理器里隐式注入 mouse 参数。
+                            onClicked: function(mouse) {
+                                const pos = frText.positionAt(mouse.x, mouse.y)
+                                const word = page.wordAt(frText.text, pos)
+                                if (word.length === 0)
+                                    return
+                                const p = frText.mapToItem(page, mouse.x, mouse.y)
+                                page.wordSeq = page.wordSeq + 1
+                                wordPopup.show(word, p.x, p.y + frText.font.pixelSize + Theme.px(6),
+                                               page.wordSeq)
                             }
-                        }
-
-                        Rectangle {
-                            width: parent.width
-                            height: 1
-                            color: Theme.line
-                            visible: page.showZh && (model.zh || "").length > 0
-                        }
-
-                        Text {
-                            width: parent.width
-                            visible: page.showZh && text.length > 0
-                            text: model.zh || ""
-                            color: Theme.subText
-                            font.pixelSize: Theme.font(14) * page.bodyScale
-                            lineHeight: 1.4
-                            wrapMode: Text.WordWrap
                         }
                     }
 
-                    // 朗读本段
+                    // 译文未就绪时显示「翻译中」，避免以为坏了
+                    Text {
+                        width: parent.width
+                        visible: page.showZh && (model.zh || "").length === 0 && page.book.remote === true
+                        text: "译文加载中…"
+                        color: Theme.faintText
+                        font.pixelSize: Theme.font(12) * page.bodyScale
+                        font.italic: true
+                    }
+
                     Rectangle {
-                        anchors.right: parent.right
-                        anchors.top: parent.top
-                        anchors.margins: Theme.px(10)
-                        width: Theme.px(28)
-                        height: Theme.px(28)
-                        radius: Theme.px(14)
-                        color: paraMa.containsMouse ? Theme.accentSoft : "transparent"
-                        Icon {
-                            anchors.centerIn: parent
-                            name: "speaker"
-                            color: paraMa.containsMouse ? Theme.accent : Theme.faintText
-                            implicitWidth: Theme.px(14)
-                            implicitHeight: implicitWidth
-                        }
-                        MouseArea {
-                            id: paraMa
-                            anchors.fill: parent
-                            hoverEnabled: true
-                            onClicked: page.speak(model.fr)
-                        }
+                        width: parent.width
+                        height: 1
+                        color: Theme.line
+                        visible: page.showZh && (model.zh || "").length > 0
+                    }
+
+                    Text {
+                        width: parent.width
+                        visible: page.showZh && text.length > 0
+                        text: model.zh || ""
+                        color: Theme.subText
+                        font.pixelSize: Theme.font(14) * page.bodyScale
+                        lineHeight: 1.4
+                        wrapMode: Text.WordWrap
+                    }
+                }
+
+                // 朗读本段
+                Rectangle {
+                    anchors.right: parent.right
+                    anchors.top: parent.top
+                    anchors.margins: Theme.px(10)
+                    width: Theme.px(28)
+                    height: Theme.px(28)
+                    radius: Theme.px(14)
+                    color: paraMa.containsMouse ? Theme.accentSoft : "transparent"
+                    Icon {
+                        anchors.centerIn: parent
+                        name: "speaker"
+                        color: paraMa.containsMouse ? Theme.accent : Theme.faintText
+                        implicitWidth: Theme.px(14)
+                        implicitHeight: implicitWidth
+                    }
+                    MouseArea {
+                        id: paraMa
+                        anchors.fill: parent
+                        hoverEnabled: true
+                        onClicked: page.speak(model.fr)
                     }
                 }
             }
+
+            // 段落进入视口即按需补译文（ListView 只为视口附近建 delegate）
+            Component.onCompleted: page.maybeTranslate(index)
+            onVisibleChanged: if (visible) page.maybeTranslate(index)
+        }
+
+        // 生词提示 + 下一篇
+        footer: Column {
+            width: scroll.bodyWidth
+            spacing: Theme.spaceMd
 
             // 生词提示
             Rectangle {
@@ -453,7 +564,7 @@ Item {
                 height: vocabColumn.implicitHeight + Theme.spaceLg
                 radius: Theme.radiusLg
                 color: Theme.accentSoft
-                visible: (page.reading.vocab || []).length > 0
+                visible: (page.book.vocab || []).length > 0
 
                 Column {
                     id: vocabColumn
@@ -478,7 +589,7 @@ Item {
                         spacing: Theme.px(6)
 
                         Repeater {
-                            model: page.reading.vocab || []
+                            model: page.book.vocab || []
 
                             delegate: Rectangle {
                                 id: vocabRow
@@ -599,7 +710,7 @@ Item {
                         color: Theme.text
                         font.pixelSize: Theme.fontSm
                         elide: Text.ElideRight
-                        width: Math.min(implicitWidth, bodyColumn.width - Theme.px(120))
+                        width: Math.min(implicitWidth, scroll.bodyWidth - Theme.px(120))
                     }
                     Icon {
                         anchors.verticalCenter: parent.verticalCenter
@@ -677,24 +788,24 @@ Item {
                 radius: Theme.px(16)
                 color: {
                     page.progressMap
-                    return Settings.readingProgress(page.reading.id) >= 100 ? Theme.cardAlt : Theme.accent
+                    return Settings.readingProgress(page.book.id) >= 100 ? Theme.cardAlt : Theme.accent
                 }
                 Text {
                     anchors.centerIn: parent
                     text: {
                         page.progressMap
-                        return Settings.readingProgress(page.reading.id) >= 100 ? "已读完" : "标记读完"
+                        return Settings.readingProgress(page.book.id) >= 100 ? "已读完" : "标记读完"
                     }
                     color: {
                         page.progressMap
-                        return Settings.readingProgress(page.reading.id) >= 100 ? Theme.subText : "white"
+                        return Settings.readingProgress(page.book.id) >= 100 ? Theme.subText : "white"
                     }
                     font.pixelSize: Theme.fontXs
                 }
                 MouseArea {
                     anchors.fill: parent
                     onClicked: {
-                        Settings.setReadingProgress(page.reading.id, 100)
+                        Settings.setReadingProgress(page.book.id, 100)
                         page.backRequested()
                     }
                 }

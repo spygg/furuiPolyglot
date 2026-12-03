@@ -156,16 +156,20 @@ int main(int argc, char *argv[])
     QObject::connect(&settings, &AppSettings::fontScaleChanged, &theme, [&theme, &settings] {
         theme.setUiScale(settings.fontScale());
     });
-    // 状态栏/导航栏图标明暗跟随主题（Android；桌面是空实现）
+    // 状态栏/导航栏图标明暗 + 挖孔区域底色跟随主题（Android；桌面是空实现）。
+    // 底色传报头色 Theme.surface：挖孔那条区域与报头上下相邻，必须同色无缝。
     QObject::connect(&theme, &Theme::paletteChanged, platform,
-                     [platform, &theme] { platform->setLightSystemBars(!theme.isDark()); });
+                     [platform, &theme] {
+                         platform->setLightSystemBars(!theme.isDark(),
+                                                      theme.surface().rgba());
+                     });
 
     engine.load(QUrl(QStringLiteral("qrc:/qml/Main.qml")));
     if (engine.rootObjects().isEmpty())
         return -1;
 
-    // Java 侧 Activity 此时已就绪，按当前主题设置系统栏图标明暗
-    platform->setLightSystemBars(!theme.isDark());
+    // Java 侧 Activity 此时已就绪，按当前主题设置系统栏外观与底色
+    platform->setLightSystemBars(!theme.isDark(), theme.surface().rgba());
 
     QObject *root = engine.rootObjects().first();
     auto *window = qobject_cast<QQuickWindow *>(root);
@@ -194,7 +198,9 @@ int main(int argc, char *argv[])
                                           Q_ARG(QVariant, QVariant::fromValue(reading)));
                 return;
             }
-            if (++(*attempt) < 8)
+            // UN 在线条目要抓 RSS + 详情页（串行），实测需 4~8 秒才出现；
+            // 8 次 × 300ms 太短，截图模式会错过在线阅读条目。
+            if (++(*attempt) < 40)
                 QTimer::singleShot(300, qApp, [openReadingById] { (*openReadingById)(); });
         };
         (*openReadingById)();
@@ -224,8 +230,18 @@ int main(int argc, char *argv[])
         QMetaObject::invokeMethod(root, "openPopup", Q_ARG(QVariant, QVariant::fromValue(initialPopup)));
     }
     if (!initialPlay.isEmpty()) {
-        const QString kind = initialPlay.startsWith(QStringLiteral("radio-")) ? QStringLiteral("radio") : QStringLiteral("tv");
-        const QVariantMap channel = content.channelById(initialPlay, kind);
+        // 不能只靠 id 前缀判断类型（RFI 的 id 是 rfi-monde，不属于 radio-*）。
+        // 依次在广播 / 电视 / 视频里查找，找到哪个就按哪种播放。
+        QString kind = QStringLiteral("radio");
+        QVariantMap channel = content.channelById(initialPlay, kind);
+        if (channel.isEmpty()) {
+            kind = QStringLiteral("tv");
+            channel = content.channelById(initialPlay, kind);
+        }
+        if (channel.isEmpty()) {
+            kind = QStringLiteral("video");
+            channel = content.channelById(initialPlay, kind);
+        }
         if (!channel.isEmpty())
             QMetaObject::invokeMethod(root, "playChannel",
                                       Q_ARG(QVariant, QVariant::fromValue(channel)),
@@ -233,11 +249,6 @@ int main(int argc, char *argv[])
     }
     if (autoTranslate) {
         QMetaObject::invokeMethod(root, "translateCurrentArticle");
-    }
-    if (!sayText.isEmpty()) {
-        // 开发验证：--say <文本> [--wait <ms>]。等 UI 稳定后用真实语音链路
-        // （本机 TTS / Edge 在线）朗读，读等 wait 毫秒后退出，供自动化测试。
-        QTimer::singleShot(2000, &speech, [&speech, sayText] { speech.speak(sayText); });
     }
     if (!initialWord.isEmpty()) {
         QMetaObject::invokeMethod(root, "openWord",

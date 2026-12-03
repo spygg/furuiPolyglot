@@ -11,6 +11,7 @@
 #include <QStringList>
 #include <QVariantList>
 #include <QVariantMap>
+#include <QVector>
 #include <functional>
 
 // Owns all content shown by the app: articles, videos and live streams.
@@ -29,6 +30,9 @@ public:
     Q_PROPERTY(VariantListModel *tvChannels READ tvChannels CONSTANT)
     Q_PROPERTY(VariantListModel *radioChannels READ radioChannels CONSTANT)
     Q_PROPERTY(VariantListModel *searchResults READ searchResults CONSTANT)
+    Q_PROPERTY(VariantListModel *bookResults READ bookResults CONSTANT)
+    Q_PROPERTY(bool downloadingBook READ downloadingBook NOTIFY downloadingBookChanged)
+    Q_PROPERTY(QString downloadingTitle READ downloadingTitle NOTIFY downloadingBookChanged)
     Q_PROPERTY(bool loading READ loading NOTIFY loadingChanged)
     Q_PROPERTY(QString lastError READ lastError NOTIFY lastErrorChanged)
 
@@ -64,6 +68,23 @@ public:
     Q_INVOKABLE QVariantMap readingById(const QString &id) const;
     Q_INVOKABLE QVariantMap channelById(const QString &id, const QString &kind) const;
 
+    // 导入本地文本（.txt/.md，UTF-8 或 Windows-1252）：按空行切段、识别
+    // 「CHAPITRE …」为章节标题，存到应用数据目录并立即加进阅读列表。
+    // 返回新条目（含 id），失败返回空 map；errorOut 带失败原因供 UI 提示。
+    Q_INVOKABLE QVariantMap importBook(const QString &filePath);
+    // 删除已导入的书（内置公版书不可删）。
+    Q_INVOKABLE bool removeImportedBook(const QString &id);
+
+    // 在线书库：随包索引（catalog.z，Gutenberg 目录快照）本地即时搜索，
+    // 命中后从 Gutenberg 镜像下载正文，走和本地导入同一条解析管线。
+    Q_INVOKABLE void searchBooks(const QString &keyword);
+    Q_INVOKABLE void downloadBook(const QString &gid, const QString &title,
+                                  const QString &author);
+    Q_INVOKABLE bool hasBook(const QString &id) const;
+    VariantListModel *bookResults() const { return m_bookResults; }
+    bool downloadingBook() const { return !m_downloadingId.isEmpty(); }
+    QString downloadingTitle() const { return m_downloadingTitle; }
+
 signals:
     void loadingChanged();
     void lastErrorChanged();
@@ -72,17 +93,35 @@ signals:
     void categoriesChanged();
     void categoryChanged();
     void articleDetailReady(const QString &id, const QVariantMap &article);
+    void downloadingBookChanged();
+    // 在线书下载完成，参数是新条目 id；失败时为空串（原因见 lastError）
+    void bookReady(const QString &id);
 
 private:
     QVariantList readBundled(const QString &section) const;
     QVariantMap i18nSection(const QString &code) const;
     QVariantList bundledReadings() const;
     QVariantList bundledArticles() const;
+    // 内置公版名著 + 用户导入的书（都拍平成 reading 条目，排在短文之后）
+    QVariantList bookReadings() const;
+    QVariantList importedReadings() const;
+    static QString booksDir();
+    static QVariantMap flattenBook(const QVariantMap &book);
+    // 纯文本 → 书籍 JSON：按空行切段、识别章节标题，落盘并加进阅读列表。
+    // id 为空时按标题 + 字节数派生；返回拍平后的 reading 条目。
+    QVariantMap storeBook(const QString &text, const QString &fallbackTitle,
+                          const QString &id, const QString &author,
+                          const QString &source, const QString &summary,
+                          bool guessTitle);
     void refreshRssForLanguage();
+    void refreshReadingRss();
+    void fetchNextUnArticle(int generation);
     void applySources(const QVariantMap &config);
     void refreshRss(const QVariantMap &config);
     void finishRssMerge(QVariantList fresh);
+    void finishReadingMerge(QVariantList fresh, int generation);
     static QVariantList parseRss(const QByteArray &data, const QString &source, int limit);
+    static QVariantList parseUnArticleBody(const QByteArray &html);
     static QString stripHtml(QString text);
     static QStringList splitSentences(const QString &text);
     void setError(const QString &message);
@@ -104,12 +143,19 @@ private:
     VariantListModel *m_tvChannels = nullptr;
     VariantListModel *m_radioChannels = nullptr;
     VariantListModel *m_searchResults = nullptr;
+    VariantListModel *m_bookResults = nullptr;
     bool m_loading = false;
     // load() 之前 setLanguage() 只记录语言，不触发整轮刷新；避免启动时
     // 先按默认法语加载一遍、再立刻切到用户语言重来。
     bool m_loaded = false;
     QString m_lastError;
     QVariantList m_allArticles;
+    QVariantList m_bundledReadings;
+    QVariantList m_bookReadings;      // 内置名著 + 导入的书
+    QVariantList m_unReadings;
+    QVariantList m_unReadingQueue;
+    bool m_unReadingFetching = false;
+    int m_readingGeneration = 0;
     QString m_language = QStringLiteral("fr");
     // 内置内容包只解析一次：启动时 articles/readings/videos/tv/radio 会分别
     // 取同一个 content.json，之前每条路径都重新读盘 + JSON 解析。
@@ -126,4 +172,15 @@ private:
     int m_cgtnGeneration = 0;
     QList<QPair<QString, QString>> m_prefetchQueue;
     bool m_prefetching = false;
+
+    // 在线书库：catalog.z 解压一次后常驻（~2.9 万行，约 8 MB 内存），
+    // 每条是 "lang\tid\ttitle\tauthor" 的拆分结果（小写 + 去重音用于匹配）。
+    struct CatalogEntry {
+        QString lang, gid, title, author, haystack;
+    };
+    void ensureCatalog() const;
+    mutable QVector<CatalogEntry> m_catalog;
+    mutable bool m_catalogLoaded = false;
+    QString m_downloadingId;
+    QString m_downloadingTitle;
 };

@@ -86,8 +86,9 @@ Item {
     // ------------------------------------------------------------------
     // 朗读（对齐官方 CGTN App 的文章收听：整篇播报 + 逐句点播）。
     // 官方 App 的 newsAudio 走 app-api.cgtn.com（需 App 签名，未公开），
-    // 这里用系统 TTS 引擎离线合成：全文按句聚合成分块，首块 speak()、
-    // 其余 enqueue() 追加进队列，绕开 Android 单次合成的字符上限。
+    // 这里改走语音引擎：本机有对应语种语音包就离线合成，没有则用 Edge
+    // 在线神经语音（远程 mp3，不需要系统语音包）。全文按句聚合成分块，
+    // 首块 speak()、其余 enqueue() 追加进队列，绕开单次合成的字符上限。
     // ------------------------------------------------------------------
     readonly property bool hasContent: sentenceModel.count > 0
 
@@ -149,7 +150,7 @@ Item {
         }
         if (cur.length > 0)
             chunks.push(cur)
-        page.speakChunks(chunks)
+        articlePage.speakChunks(chunks)
     }
 
     // 首页接口只返回摘要；打开文章后后台补齐官方全文，逐句卡片随之刷新。
@@ -171,10 +172,12 @@ Item {
                 return
             if (sentenceModel.get(index).text !== source)
                 return
+            // 失败不报错、不显示「翻译失败」：翻译留空，translated 复位为 false，
+            // 用户可再点「译」重试；进入页面时自动翻译失败也不会刷屏报错。
             sentenceModel.set(index, {
                 "text": source,
-                "translation": ok ? translation : "翻译失败，请检查网络",
-                "translated": true
+                "translation": ok ? translation : (sentenceModel.get(index).translation || ""),
+                "translated": ok
             })
         }
     }
@@ -187,7 +190,7 @@ Item {
         anchors.right: parent.right
         // Android 全面屏：状态栏高度由 Java 侧回传，工具栏自己让出这一条，
         // 否则「文章精读」和大标题会被状态栏盖住。
-        height: Theme.titleBarHeight + win.topInset
+        height: Theme.titleBarHeight + win.headerInset
         color: Theme.surface
         border.width: 1
         border.color: Theme.line
@@ -195,7 +198,7 @@ Item {
 
         RowLayout {
             anchors.top: parent.top
-            anchors.topMargin: win.topInset
+            anchors.topMargin: win.headerInset
             anchors.left: parent.left
             anchors.right: parent.right
             anchors.leftMargin: Theme.spaceSm
@@ -210,13 +213,8 @@ Item {
                 MouseArea { anchors.fill: parent; onClicked: articlePage.backRequested() }
             }
 
-            Text {
-                Layout.fillWidth: true
-                text: "文章精读"
-                color: Theme.text
-                font.pixelSize: Theme.fontLg
-                font.bold: true
-            }
+            // 标题留空：仅保留占位把右侧按钮推到右边
+            Item { Layout.fillWidth: true }
 
             // 朗读全文：对齐官方 CGTN App 的文章收听
             Rectangle {
@@ -311,14 +309,6 @@ Item {
                 }
             }
 
-            Text {
-                anchors.left: parent.left
-                anchors.right: parent.right
-                text: "点按任意单词查看释义，点击「译」逐句对照翻译"
-                color: Theme.subText
-                font.pixelSize: Theme.fontXs
-                font.italic: true
-            }
 
             Rectangle {
                 anchors.left: parent.left
@@ -397,7 +387,7 @@ Item {
                                     id: sentenceSpeakMa
                                     anchors.fill: parent
                                     hoverEnabled: true
-                                    onClicked: page.speakSentence(index)
+                                    onClicked: articlePage.speakSentence(index)
                                 }
                             }
 

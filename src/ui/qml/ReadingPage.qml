@@ -1,8 +1,9 @@
 import QtQuick 2.15
 import QtQuick.Controls 2.15
 import QtQuick.Layouts 1.15
+import QtQuick.Dialogs
 
-// 每日法语阅读：分级双语文章库（A1–B2），带阅读进度。
+// 每日法语阅读：分级双语文章库（A1–B2）+ 名著（内置公版 + 本地导入），带阅读进度。
 Item {
     id: page
 
@@ -10,7 +11,82 @@ Item {
 
     property string levelFilter: "全部"
     readonly property var progressMap: Settings.readingProgressAll
-    readonly property var levels: ["全部", "A1", "A2", "B1", "B2"]
+    // 「名著」不是 CEFR 等级，单独放一个筛选页签：内置公版书 + 本地导入都归它。
+    readonly property var levels: ["全部", "A1", "A2", "B1", "B2", "名著"]
+    // 在线书库索引只做了 fr / en 两种语言
+    readonly property bool bookLibraryAvailable: Content.language === "fr"
+                                                 || Content.language === "en"
+    // 搜索状态必须放在页面级：ListView.header 是 Component，它里面的 id
+    // 在文件作用域里看不到（会被当成未定义变量）。
+    property string bookQuery: ""
+    property bool bookSearched: false
+    readonly property bool bookSearchEmpty: bookSearched && Content.bookResults.count === 0
+
+    function runBookSearch() {
+        const q = page.bookQuery.trim()
+        if (q.length < 2) {
+            Content.searchBooks("")
+            page.bookSearched = false
+            return
+        }
+        Content.searchBooks(q)
+        page.bookSearched = true
+    }
+
+    function matches(item) {
+        if (page.levelFilter === "全部")
+            return true
+        if (page.levelFilter === "名著")
+            return item.category === "名著"
+        return item.level === page.levelFilter
+    }
+
+    // 导入完成后直接打开新书；失败给出原因，不静默。
+    function importFromPath(path) {
+        const item = Content.importBook(path)
+        if (!item || !item.id) {
+            AppTranslate.notify(Content.lastError || "导入失败，换个文件再试", "error")
+            return
+        }
+        AppTranslate.notify("已导入：" + item.title, "info")
+        page.readingRequested(item)
+    }
+
+    // Android 走系统文件选择器（SAF 的 content:// 由 Java 侧复制成普通文件），
+    // 桌面端用 Qt 自带的文件对话框。
+    function beginImport() {
+        if (Qt.platform.os === "android")
+            Platform.pickBookFile()
+        else
+            importDialog.open()
+    }
+
+    Connections {
+        target: Platform
+        function onBookFilePicked(path) { page.importFromPath(path) }
+    }
+
+    // 在线书下载完成：直接打开；失败把原因说出来，不静默。
+    Connections {
+        target: Content
+        function onBookReady(id) {
+            if (!id) {
+                AppTranslate.notify(Content.lastError || "下载失败，检查网络后重试", "error")
+                return
+            }
+            AppTranslate.notify("已加入书库", "info")
+            const item = Content.readingById(id)
+            if (item && item.id)
+                page.readingRequested(item)
+        }
+    }
+
+    FileDialog {
+        id: importDialog
+        title: "选择要导入的文本（.txt / .md）"
+        nameFilters: ["文本文件 (*.txt *.md)", "所有文件 (*)"]
+        onAccepted: page.importFromPath(selectedFile.toString())
+    }
 
     function pct(id) {
         return Math.max(0, Math.min(100, Number(progressMap[id] || 0)))
@@ -185,6 +261,247 @@ Item {
                     }
                 }
             }
+
+            // 导入本地名著：txt/md 按空行切段、识别 CHAPITRE 章节，
+            // 读的时候逐段补译文、可朗读，和内置短文完全同一套阅读器。
+            Rectangle {
+                anchors.left: parent.left
+                anchors.right: parent.right
+                anchors.margins: Theme.spaceMd
+                height: Theme.px(52)
+                radius: Theme.radiusMd
+                color: importHover.containsMouse ? Theme.cardAlt : Theme.card
+                border.width: 1
+                border.color: Theme.line
+
+                Row {
+                    anchors.centerIn: parent
+                    spacing: Theme.px(8)
+                    Text {
+                        anchors.verticalCenter: parent.verticalCenter
+                        text: "＋"
+                        color: Theme.accent
+                        font.pixelSize: Theme.px(18)
+                        font.bold: true
+                    }
+                    Text {
+                        anchors.verticalCenter: parent.verticalCenter
+                        text: "导入名著（txt / md）"
+                        color: Theme.text
+                        font.pixelSize: Theme.fontSm
+                        font.bold: true
+                    }
+                    Text {
+                        anchors.verticalCenter: parent.verticalCenter
+                        text: "· 按段落阅读"
+                        color: Theme.faintText
+                        font.pixelSize: Theme.fontXs
+                    }
+                }
+
+                MouseArea {
+                    id: importHover
+                    anchors.fill: parent
+                    hoverEnabled: true
+                    cursorShape: Qt.PointingHandCursor
+                    onClicked: page.beginImport()
+                }
+            }
+
+            // 在线书库：随包 Gutenberg 目录（约 2.9 万条，离线即时搜索），
+            // 点「下载」后从镜像取正文，走和本地导入同一条解析管线。
+            Column {
+                id: library
+                visible: page.bookLibraryAvailable
+                anchors.left: parent.left
+                anchors.right: parent.right
+                anchors.margins: Theme.spaceMd
+                spacing: Theme.spaceSm
+
+                Item {
+                    width: parent.width
+                    height: Theme.px(42)
+
+                    Rectangle {
+                        anchors.left: parent.left
+                        anchors.right: parent.right
+                        anchors.rightMargin: Theme.px(62)
+                        height: parent.height
+                        radius: Theme.px(21)
+                        color: Theme.cardAlt
+                        border.width: 1
+                        border.color: bookQuery.activeFocus ? Theme.accent : "transparent"
+
+                        Icon {
+                            anchors.left: parent.left
+                            anchors.leftMargin: Theme.px(12)
+                            anchors.verticalCenter: parent.verticalCenter
+                            name: "search"
+                            color: Theme.faintText
+                            implicitWidth: Theme.px(15)
+                            implicitHeight: implicitWidth
+                            weight: 2.0
+                        }
+
+                        TextField {
+                            id: bookQuery
+                            anchors.left: parent.left
+                            anchors.leftMargin: Theme.px(36)
+                            anchors.right: parent.right
+                            anchors.rightMargin: Theme.px(10)
+                            anchors.verticalCenter: parent.verticalCenter
+                            placeholderText: "在线书库 · 书名或作者"
+                            placeholderTextColor: Theme.faintText
+                            color: Theme.text
+                            font.pixelSize: Theme.fontMd
+                            selectByMouse: true
+                            background: Item {}
+                            text: page.bookQuery
+                            onTextChanged: {
+                                if (page.bookQuery !== text)
+                                    page.bookQuery = text
+                                if (text.trim().length >= 2)
+                                    bookTimer.restart()
+                                else
+                                    bookTimer.stop()
+                            }
+                            onAccepted: page.runBookSearch()
+                        }
+                    }
+
+                    Text {
+                        anchors.right: parent.right
+                        anchors.verticalCenter: parent.verticalCenter
+                        text: page.bookSearched ? "清空" : "搜索"
+                        color: Theme.link
+                        font.pixelSize: Theme.fontSm
+                        MouseArea {
+                            anchors.fill: parent
+                            anchors.margins: -Theme.px(8)
+                            cursorShape: Qt.PointingHandCursor
+                            onClicked: {
+                                if (page.bookSearched) {
+                                    bookQuery.text = ""
+                                    Content.searchBooks("")
+                                    page.bookSearched = false
+                                } else {
+                                    page.runBookSearch()
+                                }
+                            }
+                        }
+                    }
+                }
+
+                Timer {
+                    id: bookTimer
+                    interval: 350
+                    onTriggered: page.runBookSearch()
+                }
+
+                Text {
+                    width: parent.width
+                    visible: page.bookSearchEmpty
+                    text: Content.downloadingBook
+                          ? "正在下载《" + Content.downloadingTitle + "》…"
+                          : "没找到，换个关键词试试（作者姓更好命中）"
+                    color: Theme.faintText
+                    font.pixelSize: Theme.fontXs
+                }
+
+                Text {
+                    width: parent.width
+                    visible: page.bookSearched && Content.bookResults.count > 0
+                    text: Content.bookResults.count > 10
+                          ? "共 " + Content.bookResults.count + " 本，显示最匹配的 10 本 · 加关键词缩小范围"
+                          : "找到 " + Content.bookResults.count + " 本 · 来自 Project Gutenberg（公版免费）"
+                    color: Theme.faintText
+                    font.pixelSize: Theme.fontXs
+                }
+
+                Repeater {
+                    model: Content.bookResults
+                    delegate: Rectangle {
+                        // 只铺最匹配的 10 行：结果都塞进 ListView.header 会把它撑得很重，
+                        // 也把下面的书单推到很远
+                        visible: index < 10
+                        width: library.width
+                        height: Theme.px(56)
+                        radius: Theme.radiusMd
+                        color: bookHover.containsMouse ? Theme.hover : Theme.card
+                        border.width: 1
+                        border.color: Theme.line
+
+                        Column {
+                            anchors.left: parent.left
+                            anchors.leftMargin: Theme.px(12)
+                            anchors.right: action.left
+                            anchors.rightMargin: Theme.spaceSm
+                            anchors.verticalCenter: parent.verticalCenter
+                            spacing: Theme.px(3)
+
+                            Text {
+                                width: parent.width
+                                text: model.title || ""
+                                color: Theme.text
+                                font.pixelSize: Theme.fontSm
+                                font.bold: true
+                                elide: Text.ElideRight
+                            }
+                            Text {
+                                width: parent.width
+                                text: (model.author || "佚名") + " · " + (model.source || "")
+                                color: Theme.faintText
+                                font.pixelSize: Theme.px(10)
+                                elide: Text.ElideRight
+                            }
+                        }
+
+                        // 整行也能点（手机上比小按钮好按）；声明顺序在按钮之前，
+                        // 这样按钮的 MouseArea 压在它上面，点按钮不会被行抢走。
+                        MouseArea {
+                            id: bookHover
+                            anchors.fill: parent
+                            hoverEnabled: true
+                            cursorShape: Qt.PointingHandCursor
+                            onClicked: {
+                                if (!model.downloaded && !Content.downloadingBook)
+                                    Content.downloadBook(model.gid, model.title, model.author)
+                            }
+                        }
+
+                        Rectangle {
+                            id: action
+                            anchors.right: parent.right
+                            anchors.rightMargin: Theme.px(10)
+                            anchors.verticalCenter: parent.verticalCenter
+                            width: Theme.px(62)
+                            height: Theme.px(30)
+                            radius: Theme.px(15)
+                            readonly property bool busy: Content.downloadingBook
+                                                            && Content.downloadingTitle === (model.title || "")
+                            color: model.downloaded ? Theme.cardAlt
+                                                    : (busy ? Theme.cardAlt : Theme.accent)
+                            border.width: model.downloaded || busy ? 1 : 0
+                            border.color: Theme.line
+
+                            Text {
+                                anchors.centerIn: parent
+                                text: model.downloaded ? "已加入" : (action.busy ? "下载中" : "下载")
+                                color: model.downloaded || action.busy ? Theme.subText : "white"
+                                font.pixelSize: Theme.px(11)
+                                font.bold: !model.downloaded && !action.busy
+                            }
+
+                            MouseArea {
+                                anchors.fill: parent
+                                enabled: !model.downloaded && !action.busy
+                                cursorShape: Qt.PointingHandCursor
+                                onClicked: Content.downloadBook(model.gid, model.title, model.author)
+                            }
+                        }
+                    }
+                }
+            }
         }
 
         // 文章卡片
@@ -196,7 +513,7 @@ Item {
 
                 Rectangle {
                     id: card
-                    visible: page.levelFilter === "全部" || model.level === page.levelFilter
+                    visible: page.matches(model)
                     anchors.top: parent.top
                     x: Theme.spaceMd
                     width: parent.width - Theme.spaceMd * 2

@@ -331,7 +331,7 @@ InstallResult installApk(const QString &path, QString *error)
     const QString pkg =
         context.callObjectMethod("getPackageName", "()Ljava/lang/String;").toString();
     const QString authority =
-        (pkg.isEmpty() ? QStringLiteral("cn.furui.french") : pkg) + QStringLiteral(".qtprovider");
+        (pkg.isEmpty() ? QStringLiteral("com.polyglot") : pkg) + QStringLiteral(".qtprovider");
 
     // 先确认「安装未知应用」已授权：未授权时拉安装器必然被拦，不如直接把用户
     // 送到授权页，回来再点一次就能装上。
@@ -417,7 +417,7 @@ QString androidCopyToDownloads(const QString &path, const QString &displayName)
     if (!context.isValid())
         return QString();
     QJniObject r = QJniObject::callStaticObjectMethod(
-        "cn/furui/french/UpdateInstaller", "copyToDownloads",
+        "com/polyglot/UpdateInstaller", "copyToDownloads",
         "(Landroid/content/Context;Ljava/lang/String;Ljava/lang/String;)Ljava/lang/String;",
         context.object(),
         QJniObject::fromString(path).object<jstring>(),

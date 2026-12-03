@@ -2,6 +2,11 @@
     <qresource prefix="/data">
         <file alias="content.json">data/content.json</file>
         <file alias="sources.json">data/sources.json</file>
+        <!-- 内置公版名著库（分章节，C++ 拍平成阅读条目）；books.json 是《小王子》的手工源，仅作构建输入 -->
+        <file alias="books_fr.json">data/books_fr.json</file>
+        <file alias="books_en.json">data/books_en.json</file>
+        <!-- 在线书库索引：Gutenberg 目录快照（fr 全量 + en 小说），离线即时搜索 -->
+        <file alias="catalog.z">data/catalog.z</file>
         <!-- 本地词库：<语种>zh.json，键为原文字形，值含音标 p / 释义 m / 例句 e -->
         <file alias="frzh.json">data/frzh.json</file>
         <file alias="enzh.json">data/enzh.json</file>

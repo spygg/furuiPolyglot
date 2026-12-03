@@ -21,7 +21,7 @@ Item {
                 anchors.leftMargin: Theme.spaceMd
                 text: "纪录片 · Documentary"
                 color: Theme.text
-                font.pixelSize: Theme.fontLg
+                font.pixelSize: Theme.fontXl
                 font.bold: true
             }
 

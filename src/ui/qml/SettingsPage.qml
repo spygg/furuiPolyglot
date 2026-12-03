@@ -49,7 +49,7 @@ Item {
         anchors.top: parent.top
         anchors.left: parent.left
         anchors.right: parent.right
-        height: Theme.titleBarHeight + win.topInset
+        height: Theme.titleBarHeight + win.headerInset
         color: Theme.surface
         border.width: 1
         border.color: Theme.line
@@ -58,7 +58,7 @@ Item {
             anchors.fill: parent
             // 全面屏下窗口从屏幕顶端开始画，标题栏要让出状态栏高度，
             // 否则「设置」两个字会被状态栏的时间/电量盖住。
-            anchors.topMargin: win.topInset
+            anchors.topMargin: win.headerInset
             anchors.leftMargin: Theme.spaceSm
             anchors.rightMargin: Theme.spaceMd
             Icon {
@@ -269,7 +269,6 @@ Item {
 
             Rectangle {
                 width: parent.width
-                // 同上：四个翻译源 + 标签一行放不下，标签会被挤成"在"。
                 height: Theme.px(88)
                 radius: Theme.radiusMd
                 color: Theme.card
@@ -290,11 +289,12 @@ Item {
                     Row {
                         spacing: Theme.px(6)
                         Repeater {
-                            // 有道（智云 v3）响应最快且国内直连；MyMemory 免密钥兜底。
-                            model: [{ "label": "有道", "v": 3 },
-                                    { "label": "MyMemory", "v": 1 },
-                                    { "label": "Google", "v": 0 },
-                                    { "label": "Libre", "v": 2 }]
+                            // 只列国内实测可用的源：B站免密钥直连、有道走用户自己的密钥、
+                            // MyMemory 免密钥兜底。Google/Libre 国内被拦截，已从 UI 移除
+                            // （旧设置值仍由 Translator 自动导向 B站，不会失效）。
+                            model: [{ "label": "B站翻译", "v": 4 },
+                                    { "label": "有道", "v": 3 },
+                                    { "label": "MyMemory", "v": 1 }]
                             delegate: Rectangle {
                                 width: Theme.px(66)
                                 height: Theme.px(30)

@@ -3,6 +3,10 @@
 #include "httpclient.h"
 
 #include <QFile>
+#include <QDir>
+#include <QHash>
+#include <QCryptographicHash>
+#include <QFileInfo>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
@@ -10,8 +14,11 @@
 #include <QRegularExpression>
 #include <QSet>
 #include <QDateTime>
+#include <QStandardPaths>
+#include <QStringDecoder>
 #include <QUrl>
 #include <QXmlStreamReader>
+#include <algorithm>
 #include <memory>
 
 ContentClient::ContentClient(QObject *parent)
@@ -23,6 +30,7 @@ ContentClient::ContentClient(QObject *parent)
     m_tvChannels = new VariantListModel(this);
     m_radioChannels = new VariantListModel(this);
     m_searchResults = new VariantListModel(this);
+    m_bookResults = new VariantListModel(this);
 }
 
 void ContentClient::load()
@@ -34,7 +42,10 @@ void ContentClient::load()
 
     m_allArticles = bundledArticles();
     m_articles->setItems(m_allArticles);
-    m_readings->setItems(bundledReadings());
+    // 阅读池：分级短文 → 名著（内置公版 + 本地导入）→ 在线新闻
+    m_bookReadings = bookReadings() + importedReadings();
+    m_bundledReadings = bundledReadings() + m_bookReadings;
+    m_readings->setItems(m_bundledReadings);
     m_videos->setItems(readBundled(QStringLiteral("videos")));
     m_tvChannels->setItems(readBundled(QStringLiteral("tvChannels")));
     m_radioChannels->setItems(readBundled(QStringLiteral("radioChannels")));
@@ -55,6 +66,7 @@ void ContentClient::load()
             if (doc.isObject())
                 applySources(doc.object().toVariantMap());
         }
+        refreshReadingRss();
     } else {
         refreshRssForLanguage();
     }
@@ -129,7 +141,13 @@ void ContentClient::setLanguage(const QString &code)
     // 回到该语种的内置集合，避免上一语种的新闻残留在列表里
     m_allArticles = bundledArticles();
     m_articles->setItems(m_allArticles);
-    m_readings->setItems(bundledReadings());
+    m_bookReadings = bookReadings() + importedReadings();
+    m_bundledReadings = bundledReadings() + m_bookReadings;
+    m_readings->setItems(m_bundledReadings);
+    m_unReadings.clear();
+    m_unReadingQueue.clear();
+    m_unReadingFetching = false;
+    ++m_readingGeneration;
     m_cgtnActive = false;
     m_categories.clear();
     m_categoryLinks.clear();
@@ -143,7 +161,127 @@ void ContentClient::setLanguage(const QString &code)
     emit loaded();
 
     refreshRssForLanguage();
+    if (m_language == QStringLiteral("fr"))
+        refreshReadingRss();
     refreshCgtn();
+}
+
+// ---------------------------------------------------------------------------
+// 每日阅读的在线补充：联合国新闻法语 RSS（ONU Info）。
+// 内置 A1 短文始终打底在前面；UN 条目抓详情页正文后作为「真实新闻」追加，
+// 中文对照交给 ReaderPage 逐段调 B站翻译，不在这里同步阻塞。
+// ---------------------------------------------------------------------------
+
+void ContentClient::refreshReadingRss()
+{
+    QFile file(QStringLiteral(":/data/sources.json"));
+    if (!file.open(QIODevice::ReadOnly))
+        return;
+    const QJsonDocument doc = QJsonDocument::fromJson(file.readAll());
+    if (!doc.isObject())
+        return;
+
+    const QVariantMap readings = doc.object().toVariantMap()
+                                     .value(QStringLiteral("readings")).toMap();
+    if (!readings.value(QStringLiteral("enabled"), false).toBool())
+        return;
+    const QVariantList feeds = readings.value(QStringLiteral("feeds")).toList();
+    if (feeds.isEmpty())
+        return;
+    const int generation = ++m_readingGeneration;
+
+    for (const QVariant &feedVar : feeds) {
+        const QVariantMap feed = feedVar.toMap();
+        const QString url = feed.value(QStringLiteral("url")).toString();
+        const QString source = feed.value(QStringLiteral("source"), QStringLiteral("ONU Info")).toString();
+        const int limit = feed.value(QStringLiteral("limit"), 8).toInt();
+        if (url.isEmpty())
+            continue;
+
+    // 静默抓取：内置短文已经可见，在线内容到达后再刷新列表。
+    HttpClient::instance()->get(url, [this, source, limit, generation](const HttpClient::Reply &reply) {
+        if (generation != m_readingGeneration || !reply.ok())
+            return;
+
+        const QVariantList candidates = parseRss(reply.body, source, limit);
+        // 详情页必须串行抓：HttpClient 是单网络线程，8 个并发 TLS（外加
+        // 每个详情页一次 302 重定向）会互相挤爆，全部超时（真机实测）。
+        m_unReadingQueue = candidates;
+        m_unReadingFetching = false;
+        fetchNextUnArticle(generation);
+    }, 20000);
+    }
+}
+
+void ContentClient::fetchNextUnArticle(int generation)
+{
+    if (generation != m_readingGeneration || m_unReadingFetching || m_unReadingQueue.isEmpty())
+        return;
+
+    const QVariantMap item = m_unReadingQueue.takeFirst().toMap();
+    QString link = item.value(QStringLiteral("link")).toString();
+    if (link.isEmpty()) {
+        fetchNextUnArticle(generation);
+        return;
+    }
+    // RSS 的 link 是 /feed/view/fr/story/... 跳转地址，多一次 302 且在真机
+    // 上经常超时；正文页实际就是 /fr/story/...，直接改写省掉这一跳。
+    link.replace(QStringLiteral("/feed/view/"), QStringLiteral("/"));
+
+    m_unReadingFetching = true;
+    HttpClient::instance()->get(link, [this, item, generation](const HttpClient::Reply &reply) {
+        m_unReadingFetching = false;
+        if (generation != m_readingGeneration) {
+            fetchNextUnArticle(generation);
+            return;
+        }
+
+        QVariantMap reading = item;
+        QVariantList paragraphs = reply.ok() ? parseUnArticleBody(reply.body) : QVariantList();
+        if (paragraphs.isEmpty()) {
+            // 详情页抓取失败时退回 RSS 摘要，至少保留一条可点开的短文。
+            const QString summary = item.value(QStringLiteral("summary")).toString();
+            if (!summary.isEmpty()) {
+                QVariantMap para;
+                para.insert(QStringLiteral("fr"), summary);
+                para.insert(QStringLiteral("zh"), QString());
+                paragraphs.append(para);
+            }
+        }
+        if (!paragraphs.isEmpty()) {
+            reading.insert(QStringLiteral("id"), QStringLiteral("un-") + item.value(QStringLiteral("id")).toString());
+            reading.insert(QStringLiteral("title"), item.value(QStringLiteral("title")).toString());
+            reading.insert(QStringLiteral("subtitle"), QStringLiteral("ONU Info · 真实新闻"));
+            reading.insert(QStringLiteral("level"), QStringLiteral("B2"));
+            reading.insert(QStringLiteral("category"), QStringLiteral("国际"));
+            reading.insert(QStringLiteral("source"), item.value(QStringLiteral("source")).toString());
+            reading.insert(QStringLiteral("paragraphs"), paragraphs);
+            reading.insert(QStringLiteral("vocab"), QVariantList());
+            reading.insert(QStringLiteral("remote"), true);
+            m_unReadings.append(reading);
+            finishReadingMerge(m_unReadings, generation);
+        }
+        fetchNextUnArticle(generation);
+    }, 15000);
+}
+
+void ContentClient::finishReadingMerge(QVariantList fresh, int generation)
+{
+    if (generation != m_readingGeneration)
+        return;
+    QVariantList merged = m_bundledReadings;
+    QSet<QString> seen;
+    for (const QVariant &item : merged)
+        seen.insert(item.toMap().value(QStringLiteral("id")).toString());
+    for (const QVariant &item : fresh) {
+        const QString id = item.toMap().value(QStringLiteral("id")).toString();
+        if (id.isEmpty() || seen.contains(id))
+            continue;
+        seen.insert(id);
+        merged.append(item);
+    }
+    m_readings->setItems(merged);
+    emit loaded();
 }
 
 QVariantList ContentClient::readBundled(const QString &section) const
@@ -464,6 +602,39 @@ QVariantList ContentClient::parseRss(const QByteArray &data, const QString &sour
     return articles;
 }
 
+QVariantList ContentClient::parseUnArticleBody(const QByteArray &html)
+{
+    // ONU Info 详情页把正文放在 <article> 的一串 <p> 里。抽取每个段落、
+    // 去标签/实体，丢掉图注（以 © 开头或纯图片说明）与过短片段。
+    QVariantList paragraphs;
+    static const QRegularExpression pRe(
+        QStringLiteral("<p\\b[^>]*>(.*?)</p\\s*>"),
+        QRegularExpression::CaseInsensitiveOption
+            | QRegularExpression::DotMatchesEverythingOption);
+    const QString text = QString::fromUtf8(html);
+    auto it = pRe.globalMatch(text);
+    while (it.hasNext()) {
+        const QString raw = it.next().captured(1);
+        const QString clean = stripHtml(raw);
+        if (clean.size() < 40)
+            continue;
+        // 图注行：© 开头，或图片版权/说明文字，均不是课文中要读的句子。
+        if (clean.startsWith(QLatin1Char('\xa9')) || clean.startsWith(QStringLiteral("©")))
+            continue;
+        static const QRegularExpression captionRe(
+            QStringLiteral("^(photo|image|illustration|crédit|credit|©)\\b"),
+            QRegularExpression::CaseInsensitiveOption);
+        if (captionRe.match(clean).hasMatch())
+            continue;
+
+        QVariantMap para;
+        para.insert(QStringLiteral("fr"), clean);
+        para.insert(QStringLiteral("zh"), QString());
+        paragraphs.append(para);
+    }
+    return paragraphs;
+}
+
 void ContentClient::refreshRss(const QVariantMap &config)
 {
     const QVariantMap rss = config.value(QStringLiteral("rss")).toMap();
@@ -603,6 +774,465 @@ QVariantMap ContentClient::channelById(const QString &id, const QString &kind) c
     }
     return {};
 }
+
+// ---------------------------------------------------------------------------
+// 名著：内置公版书 + 本地导入
+// ---------------------------------------------------------------------------
+
+QString ContentClient::booksDir()
+{
+    // 导入的书存应用私有目录（卸载即清），不进 qrc、不污染安装包
+    const QString dir = QStandardPaths::writableLocation(QStandardPaths::AppDataLocation)
+            + QStringLiteral("/books");
+    QDir().mkpath(dir);
+    return dir;
+}
+
+QVariantMap ContentClient::flattenBook(const QVariantMap &book)
+{
+    // 章节标题作为 h=true 的段落插在正文前，阅读器按标题样式渲染；
+    // 这样一本书就是一条普通 reading 条目，进度/朗读/翻译全部复用。
+    QVariantList paragraphs;
+    int words = 0;
+    const QVariantList sections = book.value(QStringLiteral("sections")).toList();
+    for (const QVariant &s : sections) {
+        const QVariantMap section = s.toMap();
+        const QString heading = section.value(QStringLiteral("title")).toString().trimmed();
+        if (!heading.isEmpty()) {
+            QVariantMap h;
+            h.insert(QStringLiteral("fr"), heading);
+            h.insert(QStringLiteral("h"), true);
+            paragraphs.append(h);
+        }
+        for (const QVariant &p : section.value(QStringLiteral("paragraphs")).toList()) {
+            const QString text = p.toString().trimmed();
+            if (text.isEmpty())
+                continue;
+            QVariantMap para;
+            para.insert(QStringLiteral("fr"), text);
+            paragraphs.append(para);
+            words += text.count(QLatin1Char(' ')) + 1;
+        }
+    }
+    if (paragraphs.isEmpty())
+        return {};
+
+    QVariantMap item;
+    item.insert(QStringLiteral("id"), book.value(QStringLiteral("id")));
+    item.insert(QStringLiteral("title"), book.value(QStringLiteral("title")));
+    item.insert(QStringLiteral("subtitle"), book.value(QStringLiteral("subtitle")));
+    item.insert(QStringLiteral("summary"), book.value(QStringLiteral("summary")));
+    item.insert(QStringLiteral("author"), book.value(QStringLiteral("author")));
+    item.insert(QStringLiteral("level"), book.value(QStringLiteral("level"),
+                                                    QStringLiteral("B2")));
+    item.insert(QStringLiteral("category"), book.value(QStringLiteral("category"),
+                                                       QStringLiteral("名著")));
+    item.insert(QStringLiteral("source"), book.value(QStringLiteral("source"),
+                                                     QStringLiteral("名著")));
+    item.insert(QStringLiteral("minutes"), qMax(1, words / 140));
+    item.insert(QStringLiteral("paragraphs"), paragraphs);
+    item.insert(QStringLiteral("vocab"), QVariantList());
+    // 名著没有随包中文：打开后按段请求翻译（阅读器只翻可见段落，翻完缓存回填）
+    item.insert(QStringLiteral("remote"), true);
+    item.insert(QStringLiteral("book"), true);
+    item.insert(QStringLiteral("imported"), book.value(QStringLiteral("imported"), false));
+    return item;
+}
+
+QVariantList ContentClient::bookReadings() const
+{
+    QVariantList result;
+    // 公版名著库按语种分包：books_fr.json / books_en.json（由 build-windows/books 生成）
+    static const QHash<QString, QString> kLibs {
+        { QStringLiteral("fr"), QStringLiteral(":/data/books_fr.json") },
+        { QStringLiteral("en"), QStringLiteral(":/data/books_en.json") },
+    };
+    const QString qrc = kLibs.value(m_language);
+    if (qrc.isEmpty())
+        return result;
+    QFile file(qrc);
+    if (!file.open(QIODevice::ReadOnly))
+        return result;
+    const QJsonDocument doc = QJsonDocument::fromJson(file.readAll());
+    const QVariantList books = doc.object().toVariantMap()
+                                       .value(QStringLiteral("books")).toList();
+    for (const QVariant &b : books) {
+        const QVariantMap item = flattenBook(b.toMap());
+        if (!item.isEmpty())
+            result.append(item);
+    }
+    return result;
+}
+
+QVariantList ContentClient::importedReadings() const
+{
+    QVariantList result;
+    QDir dir(booksDir());
+    const QStringList files = dir.entryList({ QStringLiteral("*.json") }, QDir::Files);
+    for (const QString &name : files) {
+        QFile file(dir.filePath(name));
+        if (!file.open(QIODevice::ReadOnly))
+            continue;
+        const QJsonDocument doc = QJsonDocument::fromJson(file.readAll());
+        const QVariantMap book = doc.object().toVariantMap();
+        QVariantMap normalized = book;
+        normalized.insert(QStringLiteral("imported"), true);
+        const QVariantMap item = flattenBook(normalized);
+        if (!item.isEmpty())
+            result.append(item);
+    }
+    return result;
+}
+
+QVariantMap ContentClient::importBook(const QString &filePath)
+{
+    QString path = filePath;
+    // Android SAF 给的是 content:// 时 QFile 打不开，这里只接受已落盘的文件
+    if (path.startsWith(QStringLiteral("file://")))
+        path = QUrl(path).toLocalFile();
+
+    QFile file(path);
+    if (!file.open(QIODevice::ReadOnly)) {
+        setError(QStringLiteral("打不开这个文件，换个位置再试"));
+        return {};
+    }
+    const QByteArray raw = file.readAll();
+    file.close();
+    if (raw.isEmpty()) {
+        setError(QStringLiteral("文件是空的"));
+        return {};
+    }
+
+    // 编码：优先 UTF-8（吃 BOM），非法 UTF-8 按 Windows-1252 解（法语 txt 常见）
+    QString text = QString::fromUtf8(raw);
+    if (text.contains(QChar::ReplacementCharacter)) {
+        QStringDecoder decoder("Windows-1252");
+        text = decoder(raw);
+    }
+    if (text.startsWith(QChar(0xFEFF)))
+        text.remove(0, 1);
+
+    return storeBook(text, QFileInfo(path).completeBaseName().trimmed(), QString(),
+                     QString(), QStringLiteral("本地导入"),
+                     QStringLiteral("导入的文本，按段落对照、可朗读与翻译。"), true);
+}
+
+QVariantMap ContentClient::storeBook(const QString &rawText, const QString &fallbackTitle,
+                                    const QString &explicitId, const QString &author,
+                                    const QString &source, const QString &summary,
+                                    bool guessTitle)
+{
+    QString text = rawText;
+    text.replace(QStringLiteral("\r\n"), QStringLiteral("\n"));
+    text.replace(QLatin1Char('\r'), QLatin1Char('\n'));
+    // Gutenberg 用 _斜体_ 标注；正文里没有真正的下划线，直接去掉标记
+    text.remove(QLatin1Char('_'));
+
+    // Gutenberg 头尾样板：有 *** START/END OF 就只取中间正文
+    const int startMark = text.indexOf(QRegularExpression(
+            QStringLiteral("\\*\\*\\*\\s*START OF")));
+    if (startMark >= 0) {
+        const int lineEnd = text.indexOf(QLatin1Char('\n'), startMark);
+        if (lineEnd > 0)
+            text = text.mid(lineEnd + 1);
+    }
+    const int endMark = text.indexOf(QRegularExpression(
+            QStringLiteral("\\*\\*\\*\\s*END OF")));
+    if (endMark > 0)
+        text = text.left(endMark);
+
+    // 按空行切段；同一段内的软换行并成空格（电子书常见硬换行）
+    static const QRegularExpression headingRe(QStringLiteral(
+            "^(CHAPITRE|Chapitre|PARTIE|Partie|LIVRE|Livre|ACTE|Acte|PROLOGUE|"
+            "ÉPILOGUE|EPILOGUE|PRÉFACE|PREFACE|DÉDICACE|DEDICACE|"
+            "CHAPTER|Chapter|PART|Part|BOOK|Book|ADVENTURE|Adventure|"
+            "STAVE|Stave|EPILOGUE|Epilogue|PROLOGUE|Prologue|SONG|Song)\\b"));
+
+    QVariantList sections;
+    QStringList current;
+    QString currentTitle;
+    auto flushSection = [&]() {
+        if (current.isEmpty())
+            return;
+        QVariantMap section;
+        section.insert(QStringLiteral("title"), currentTitle);
+        QVariantList paras;
+        for (const QString &p : current)
+            paras.append(p);
+        section.insert(QStringLiteral("paragraphs"), paras);
+        sections.append(section);
+        current.clear();
+    };
+
+    const QStringList lines = text.split(QLatin1Char('\n'));
+    QString buffer;
+    // 出版方/来源样板、"目录"这类块首，一律不当正文
+    static const QRegularExpression junkRe(
+            QStringLiteral("^(produced by|ebooks? libres|ce texte est|this ebook|"
+                           "updated editions|table des mati|table of contents|"
+                           "contents$|sommaire|index$|end of (the )?(project )?gutenberg|"
+                           "\\*\\*\\*|fin\\.?$|the end\\.?$)"),
+            QRegularExpression::CaseInsensitiveOption);
+    // 目录行：一段里出现两次以上「CHAPITRE/CHAPTER」基本就是目录
+    static const QRegularExpression tocRe(
+            QStringLiteral("\\b(CHAPITRE|CHAPTER|PARTIE|PART|LIVRE|BOOK)\\b"),
+            QRegularExpression::CaseInsensitiveOption);
+    auto flushParagraph = [&]() {
+        const QString p = buffer.simplified().trimmed();
+        buffer.clear();
+        if (p.isEmpty())
+            return;
+        if (QRegularExpression(QStringLiteral("^\\d{1,4}$")).match(p).hasMatch())
+            return; // 页码
+        if (junkRe.match(p).hasMatch())
+            return;
+        if (p.length() > 40 && tocRe.match(p).hasMatch()) {
+            auto it = tocRe.globalMatch(p);
+            int hits = 0;
+            while (it.hasNext()) {
+                it.next();
+                if (++hits >= 2)
+                    return;   // 目录
+            }
+        }
+        // 章节标题：命中关键字且整行不长（正文句不会这么短又这么开头）
+        if (p.length() <= 80 && headingRe.match(p).hasMatch()) {
+            flushSection();
+            currentTitle = p;
+            return;
+        }
+        current.append(p);
+    };
+    for (const QString &line : lines) {
+        if (line.trimmed().isEmpty())
+            flushParagraph();
+        else
+            buffer += (buffer.isEmpty() ? QString() : QStringLiteral(" ")) + line.trimmed();
+    }
+    flushParagraph();
+    flushSection();
+    if (sections.isEmpty()) {
+        setError(QStringLiteral("没有找到可阅读的正文"));
+        return {};
+    }
+
+    QString title = fallbackTitle.trimmed();
+    // 首段若像书名（短、无句末标点、只有几词），就用它当书名并从正文里摘掉，
+    // 比拿文件名「test_book」当书名像样；真正的正文句子（带 . ! ?）不会误判。
+    if (guessTitle) {
+        QVariantMap first = sections.first().toMap();
+        QVariantList paras = first.value(QStringLiteral("paragraphs")).toList();
+        if (first.value(QStringLiteral("title")).toString().isEmpty() && !paras.isEmpty()) {
+            const QString head = paras.first().toString().trimmed();
+            const bool looksLikeTitle = head.length() <= 60 && head.count(QLatin1Char(' ')) <= 10
+                    && !head.contains(QLatin1Char('.')) && !head.contains(QLatin1Char('!'))
+                    && !head.contains(QLatin1Char('?'));
+            if (looksLikeTitle) {
+                title = head;
+                paras.removeFirst();
+                first.insert(QStringLiteral("paragraphs"), paras);
+                sections[0] = first;
+            }
+        }
+    }
+    if (title.isEmpty())
+        title = QStringLiteral("导入的书");
+
+    const QString id = explicitId.isEmpty()
+            ? QStringLiteral("book-import-")
+              + QString::fromLatin1(QCryptographicHash::hash(
+                        (title + QString::number(text.size())).toUtf8(),
+                        QCryptographicHash::Sha1).toHex().left(10))
+            : explicitId;
+
+    int paraCount = 0;
+    for (const QVariant &s : sections)
+        paraCount += s.toMap().value(QStringLiteral("paragraphs")).toList().size();
+
+    QVariantMap book;
+    book.insert(QStringLiteral("id"), id);
+    book.insert(QStringLiteral("title"), title);
+    book.insert(QStringLiteral("subtitle"),
+                QStringLiteral("%1 · %2 段").arg(source).arg(paraCount));
+    book.insert(QStringLiteral("author"), author);
+    book.insert(QStringLiteral("category"), QStringLiteral("名著"));
+    book.insert(QStringLiteral("level"), QStringLiteral("B2"));
+    book.insert(QStringLiteral("source"), source);
+    book.insert(QStringLiteral("summary"), summary);
+    book.insert(QStringLiteral("sections"), sections);
+    book.insert(QStringLiteral("imported"), true);
+
+    QFile out(QDir(booksDir()).filePath(id + QStringLiteral(".json")));
+    if (!out.open(QIODevice::WriteOnly | QIODevice::Truncate)) {
+        setError(QStringLiteral("保存失败，检查存储空间"));
+        return {};
+    }
+    out.write(QJsonDocument::fromVariant(book).toJson(QJsonDocument::Indented));
+    out.close();
+
+    // 立即进列表：books 排在短文之后、在线新闻之前
+    const QVariantMap item = flattenBook(book);
+    if (item.isEmpty()) {
+        setError(QStringLiteral("没有找到可阅读的正文"));
+        return {};
+    }
+    m_bookReadings.prepend(item);
+    m_bundledReadings.prepend(item);
+    finishReadingMerge(m_unReadings, m_readingGeneration);
+    return item;
+}
+
+bool ContentClient::hasBook(const QString &id) const
+{
+    for (const QVariant &v : m_bundledReadings) {
+        if (v.toMap().value(QStringLiteral("id")).toString() == id)
+            return true;
+    }
+    return false;
+}
+
+// ---------------------------------------------------------------- 在线书库
+
+void ContentClient::ensureCatalog() const
+{
+    if (m_catalogLoaded)
+        return;
+    m_catalogLoaded = true;
+    QFile file(QStringLiteral(":/data/catalog.z"));
+    if (!file.open(QIODevice::ReadOnly))
+        return;
+    const QByteArray raw = qUncompress(file.readAll());
+    if (raw.isEmpty())
+        return;
+    // 2.9 万行只需要一次性拆分，不做正则
+    const QList<QByteArray> lines = raw.split('\n');
+    m_catalog.reserve(lines.size());
+    for (const QByteArray &line : lines) {
+        const QList<QByteArray> cols = line.split('\t');
+        if (cols.size() < 4)
+            continue;
+        CatalogEntry e;
+        e.lang = QString::fromUtf8(cols[0]);
+        e.gid = QString::fromUtf8(cols[1]);
+        e.title = QString::fromUtf8(cols[2]);
+        e.author = QString::fromUtf8(cols[3]);
+        e.haystack = (e.title + QLatin1Char(' ') + e.author).toCaseFolded();
+        m_catalog.append(e);
+    }
+}
+
+void ContentClient::searchBooks(const QString &keyword)
+{
+    ensureCatalog();
+    const QString query = keyword.trimmed();
+    QVariantList out;
+    if (!query.isEmpty() && !m_catalog.isEmpty()) {
+        const QString needle = query.toCaseFolded();
+        // 多个关键词都要命中（"verne tour" 这类）
+        const QStringList tokens = needle.split(QLatin1Char(' '), Qt::SkipEmptyParts);
+        QList<QPair<int, const CatalogEntry *>> hits;
+        for (const CatalogEntry &e : m_catalog) {
+            if (e.lang != m_language)
+                continue;   // 目录里只有 fr / en
+            int score = 0;
+            for (const QString &t : tokens) {
+                if (e.title.toCaseFolded().startsWith(t))
+                    score += 6;
+                else if (e.haystack.contains(t))
+                    score += 2;
+                else {
+                    score = 0;
+                    break;
+                }
+            }
+            if (score > 0)
+                hits.append({ score, &e });
+        }
+        std::stable_sort(hits.begin(), hits.end(),
+                         [](const QPair<int, const CatalogEntry *> &a,
+                            const QPair<int, const CatalogEntry *> &b) {
+                             return a.first > b.first;
+                         });
+        const int limit = qMin(hits.size(), 60);
+        for (int i = 0; i < limit; ++i) {
+            const CatalogEntry *e = hits.at(i).second;
+            const QString id = QStringLiteral("book-import-pg") + e->gid;
+            QVariantMap item;
+            item.insert(QStringLiteral("id"), id);
+            item.insert(QStringLiteral("gid"), e->gid);
+            item.insert(QStringLiteral("title"), e->title);
+            item.insert(QStringLiteral("author"), e->author);
+            item.insert(QStringLiteral("source"), QStringLiteral("Project Gutenberg #%1").arg(e->gid));
+            item.insert(QStringLiteral("downloaded"), hasBook(id));
+            out.append(item);
+        }
+    }
+    m_bookResults->setItems(out);
+}
+
+void ContentClient::downloadBook(const QString &gid, const QString &title,
+                                 const QString &author)
+{
+    if (m_downloadingId == QStringLiteral("book-import-pg") + gid)
+        return; // 同一本正在下
+    const QString id = QStringLiteral("book-import-pg") + gid;
+    if (hasBook(id)) {
+        emit bookReady(id);
+        return;
+    }
+    m_downloadingId = id;
+    m_downloadingTitle = title;
+    emit downloadingBookChanged();
+
+    // Gutenberg 镜像：主站 www.gutenberg.org 在部分网络不可达，pglaf 镜像稳定
+    const QString url = QStringLiteral("https://gutenberg.pglaf.org/cache/epub/%1/pg%1.txt")
+                                .arg(gid);
+    HttpClient::instance()->get(url, [this, id, title, author, gid](const HttpClient::Reply &r) {
+        m_downloadingId.clear();
+        m_downloadingTitle.clear();
+        emit downloadingBookChanged();
+        if (!r.ok() || r.body.size() < 200) {
+            setError(QStringLiteral("下载失败，检查网络后重试"));
+            emit bookReady(QString());
+            return;
+        }
+        QString text = QString::fromUtf8(r.body);
+        if (text.contains(QChar::ReplacementCharacter)) {
+            QStringDecoder decoder("Windows-1252");
+            text = decoder(r.body);
+        }
+        const QVariantMap item = storeBook(
+                text, title, id, author,
+                QStringLiteral("Gutenberg #%1").arg(gid),
+                QStringLiteral("从在线书库下载的公版名著，按段落对照、可朗读与翻译。"),
+                false);
+        if (item.isEmpty()) {
+            emit bookReady(QString());
+            return;
+        }
+        // 结果列表里的「已下载」状态要跟着变
+        const int row = m_bookResults->indexOf(QStringLiteral("id"), id);
+        if (row >= 0) {
+            QVariantMap patch;
+            patch.insert(QStringLiteral("downloaded"), true);
+            m_bookResults->updateItem(row, patch);
+        }
+        emit bookReady(id);
+    }, 30000);
+}
+
+bool ContentClient::removeImportedBook(const QString &id)
+{
+    if (!id.startsWith(QStringLiteral("book-import-")))
+        return false;
+    QFile::remove(QDir(booksDir()).filePath(id + QStringLiteral(".json")));
+    m_bookReadings = importedReadings() + bookReadings();
+    m_bundledReadings.clear();
+    m_bundledReadings = bundledReadings() + m_bookReadings;
+    finishReadingMerge(m_unReadings, m_readingGeneration);
+    return true;
+}
+
 
 // ---------------------------------------------------------------------------
 // CGTN 官方站点接口

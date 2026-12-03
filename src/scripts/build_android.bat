@@ -81,7 +81,7 @@ if defined QT_ANDROID_KIT set "QT_ANDROID=%QT_ANDROID_KIT%"
 if defined QT_ANDROID if exist "%QT_ANDROID%\bin\qt-cmake.bat" goto qt_ok
 set "QT_ANDROID="
 for %%V in (6.11.1 6.11.0 6.10.1 6.10.0 6.9.3) do (
-    for %%R in ("D:\software\Qt" "C:\Qt" "D:\Qt" "%USERPROFILE%\Qt") do (
+    for %%R in ("E:\programes\Qt\Qt" "D:\software\Qt" "C:\Qt" "D:\Qt" "%USERPROFILE%\Qt") do (
         if not defined QT_ANDROID if exist "%%~fR\%%V\android_arm64_v8a\bin\qt-cmake.bat" set "QT_ANDROID=%%~fR\%%V\android_arm64_v8a"
     )
 )

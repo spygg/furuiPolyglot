@@ -7,8 +7,8 @@
 // targetSdk 34 + Android 10+ 分区存储：不能直写 /sdcard/Download，必须经
 // MediaStore.Downloads 插入；Android 9 及以下走传统 File 拷贝。
 //
-// 逻辑移植自福瑞哔哩的 UpdateInstaller（同一套实现，换成 cn.furui.french 包名）。
-package cn.furui.french;
+// 逻辑移植自福瑞哔哩的 UpdateInstaller（同一套实现，换成 com.polyglot 包名）。
+package com.polyglot;
 
 import android.content.ContentResolver;
 import android.content.ContentUris;

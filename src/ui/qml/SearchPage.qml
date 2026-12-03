@@ -45,7 +45,7 @@ Item {
         anchors.top: parent.top
         anchors.left: parent.left
         anchors.right: parent.right
-        height: Theme.titleBarHeight + win.topInset
+        height: Theme.titleBarHeight + win.headerInset
         color: Theme.surface
 
         Rectangle {
@@ -58,7 +58,7 @@ Item {
 
         RowLayout {
             anchors.top: parent.top
-            anchors.topMargin: win.topInset
+            anchors.topMargin: win.headerInset
             anchors.left: parent.left
             anchors.right: parent.right
             anchors.leftMargin: Theme.spaceSm

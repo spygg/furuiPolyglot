@@ -1,5 +1,5 @@
 {
-  "_comment": "Optional remote sources. Bundled articles are always available offline. The JSON news endpoint mimics CGTN app-api responses; RSS brings real French news into the reader (sentences are translated on demand).",
+  "_comment": "Optional remote sources. Bundled articles are always available offline. The JSON news endpoint mimics CGTN app-api responses; RSS brings real French news into the reader (sentences are translated on demand). RFI/LeMonde feeds were removed: both time out on mainland-China networks (verified on PC and Android), leaving only France24 which is reachable. The main news stream comes from the CGTN French cardgroups API, so RSS is a supplement only. The readings.feeds section adds UN French news (ONU Info) to the daily-reading pool: bundled A1 texts stay first as an offline base, UN articles are appended after their full text is fetched from the detail page.",
   "news": {
     "enabled": false,
     "url": "https://example.com/api/news?lang=fr",
@@ -22,17 +22,17 @@
       {
         "url": "https://www.france24.com/fr/rss",
         "source": "France 24",
-        "limit": 10
-      },
+        "limit": 12
+      }
+    ]
+  },
+  "readings": {
+    "enabled": true,
+    "feeds": [
       {
-        "url": "https://www.rfi.fr/fr/rss",
-        "source": "RFI",
-        "limit": 8
-      },
-      {
-        "url": "https://www.lemonde.fr/rss/une.xml",
-        "source": "Le Monde",
-        "limit": 8
+        "url": "https://news.un.org/feed/subscribe/fr/news/all/rss.xml",
+        "source": "ONU Info",
+        "limit": 4
       }
     ]
   }

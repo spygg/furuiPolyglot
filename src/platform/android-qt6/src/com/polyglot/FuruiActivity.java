@@ -1,5 +1,6 @@
-package cn.furui.french;
+package com.polyglot;
 
+import android.content.Intent;
 import android.os.Bundle;
 import android.util.Log;
 
@@ -39,5 +40,13 @@ public class FuruiActivity extends QtActivity {
         super.onWindowFocusChanged(hasFocus);
         if (hasFocus)
             SystemUi.setup(this);
+    }
+
+    @Override
+    protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+        // 本地名著导入：BookPicker 把选中的文件复制到私有目录后回调 Qt。
+        // 先自己消费，再交给父类（QtActivity 也要分发到 Qt 的其它请求码）。
+        BookPicker.handleResult(this, requestCode, resultCode, data);
+        super.onActivityResult(requestCode, resultCode, data);
     }
 }

@@ -92,6 +92,7 @@ if defined QT_ROOT_DIR set "QT_PREFIX=%QT_ROOT_DIR%"
 if defined QT_PREFIX if exist "%QT_PREFIX%\bin\windeployqt.exe" goto qt_ok
 set "QT_PREFIX="
 for %%D in (
+    "E:\programes\Qt\Qt\6.11.1\mingw_64"
     "D:\software\Qt\6.11.1\mingw_64"
     "C:\Qt\6.11.1\mingw_64"
     "D:\Qt\6.11.1\mingw_64"

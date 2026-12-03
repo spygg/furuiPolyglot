@@ -15,16 +15,26 @@ ApplicationWindow {
     // 手机竖屏（约 360dp）放不下完整报头：隐藏搜索胶囊与 TV 图标。
     readonly property bool compactHeader: width < Theme.px(680)
 
-    // Android 全面屏：状态栏 / 手势条高度由 Java 侧回传，QML 自己留白，
-    // 内容因此可以画到状态栏下面（不再整体下移一条黑边）。
+    // Android 边到边安全区（dp，由 Java 侧回传）：
+    //  · top/bottom —— 纯状态栏高度 / 导航条（三键或手势）高度；
+    //  · left/right —— 横屏挖孔左右安全区，竖屏与非挖孔屏恒为 0。
+    // QML 只补这几条「系统没让出」的边，内容因此可以画到状态栏/挖孔下面。
+    readonly property int leftInset: Platform.leftInset
     readonly property int topInset: Platform.topInset
+    readonly property int rightInset: Platform.rightInset
     readonly property int bottomInset: Platform.bottomInset
+    // 报头专用：状态栏 inset 打个小折（本机 ROM 状态栏偏高，原样让位显得头顶空旷），
+    // 仅用于各页报头的定位，正文/底栏仍用完整 topInset。
+    readonly property int headerInset: Math.max(0, win.topInset - Theme.px(8))
 
-    // Qt 6.11 的 Android 平台插件会把渲染面整体下移"状态栏高度"，
-    // 但 win.height 仍是整窗高度（本机实测：win=806、contentItem=758、
-    // 画面整体偏下 48px），于是页面底部会被系统导航条压住。
-    // 这里用同一个 shift 把铺满窗口的元素整体上移，insets 只算一次。
-    readonly property int androidShift: Qt.platform.os === "android" ? win.topInset : 0
+    // Qt 6.11 的 Android 平台插件会把渲染面整体下移一段（状态栏高度，某些
+    // 启动路径下还会叠加挖孔/导航条），但 win.height 仍是整窗高度。
+    // 真实下移量只能问 Qt 自己：contentItem.y 就是渲染面在窗口内的 y 偏移
+    // （本机实测两种启动路径分别为 40 与 96dp，Java 回传的 topInset 只有 40，
+    // 按 topInset 补偿时底栏会溢出屏幕被裁）。取两者较大值，insets 只算一次。
+    readonly property int androidShift: Qt.platform.os === "android"
+        ? Math.max(win.topInset, Math.round(win.contentItem.y))
+        : 0
 
     width: 1180
     height: 780
@@ -118,12 +128,18 @@ ApplicationWindow {
     }
 
     function playChannel(channel, kind) {
-        const url = channel.url || ""
+        // urls[] 是已经排好序的可用线路（HTTPS 优先）。以前这里从 channel.url
+        // 起播，若 url 还是旧的 http 地址，手机会先卡在不可达的主源上等超时，
+        // 看起来就像「点了没反应 / 很慢」。统一从 urls[0] 起播。
+        const mirrors = channel.urls && channel.urls.length > 0
+                       ? channel.urls
+                       : (channel.url ? [channel.url] : [])
+        const url = mirrors.length > 0 ? mirrors[0] : ""
         if (!url) {
             toast.show("暂无播放地址", "error")
             return
         }
-        win.mediaMirrors = channel.urls && channel.urls.length > 0 ? channel.urls : [url]
+        win.mediaMirrors = mirrors
         win.mediaMirrorIndex = 0
         startPlayback(url, channel, kind)
     }
@@ -263,7 +279,7 @@ ApplicationWindow {
         anchors.topMargin: -win.androidShift
         anchors.left: parent.left
         anchors.right: parent.right
-        height: Theme.titleBarHeight + win.topInset
+        height: Theme.titleBarHeight + win.headerInset
         visible: !win.videoFullscreen
         color: Theme.surface
         z: 10
@@ -286,11 +302,12 @@ ApplicationWindow {
 
         RowLayout {
             anchors.top: parent.top
-            anchors.topMargin: win.topInset
+            anchors.topMargin: win.headerInset
             anchors.left: parent.left
             anchors.right: parent.right
-            anchors.leftMargin: Theme.spaceMd
-            anchors.rightMargin: win.frameless ? Theme.px(6) : Theme.spaceMd
+            // 横屏挖孔在左侧时，从安全区外沿开始排，避免字标/按钮被摄像头裁掉。
+            anchors.leftMargin: Theme.spaceMd + win.leftInset
+            anchors.rightMargin: (win.frameless ? Theme.px(6) : Theme.spaceMd) + win.rightInset
             height: Theme.titleBarHeight
             spacing: Theme.spaceMd
 
@@ -411,8 +428,11 @@ ApplicationWindow {
         anchors.top: win.videoFullscreen ? parent.top : header.bottom
         anchors.bottom: win.videoFullscreen ? parent.bottom
                                             : (miniPlayer.visible ? miniPlayer.top : navBar.top)
+        // 横屏挖孔避让：视频全屏时铺满整窗（黑底盖住挖孔），否则让出左右安全区。
         anchors.left: parent.left
+        anchors.leftMargin: win.videoFullscreen ? 0 : win.leftInset
         anchors.right: parent.right
+        anchors.rightMargin: win.videoFullscreen ? 0 : win.rightInset
 
         // 观看页子标签（CGTN Regarder 布局）：电视 / 直播 / 广播 / 视频 / 纪录片
         Row {
@@ -435,7 +455,8 @@ ApplicationWindow {
                         anchors.verticalCenter: parent.verticalCenter
                         text: modelData
                         color: win.watchTab === index ? Theme.text : Theme.faintText
-                        font.pixelSize: win.watchTab === index ? Theme.fontLg : Theme.fontMd
+                        // 字号统一，选中态只用颜色 + 加粗区分（之前选中放大导致各 tab 不一致）
+                        font.pixelSize: Theme.fontMd
                         font.bold: win.watchTab === index
                     }
                     Rectangle {
@@ -704,6 +725,9 @@ ApplicationWindow {
             anchors.top: parent.top
             anchors.left: parent.left
             anchors.right: parent.right
+            // 横屏挖孔避让：导航按钮不落到摄像头安全区里。
+            anchors.leftMargin: win.leftInset
+            anchors.rightMargin: win.rightInset
             height: Theme.navBarHeight
             spacing: 0
             NavButton {
@@ -767,8 +791,10 @@ ApplicationWindow {
         // 不要用 anchors.fill: parent —— 软键盘开关后 Qt 会把 contentItem 的高度
         // 从"窗口高 - 底部安全区"改成"窗口高"（真机实测 758→806），贴满它的全屏层
         // 会整体下移一个安全区。这里固定按窗口高度摆放。
+        // 横屏挖孔避让：覆盖层从安全区外沿起排，不让页面内容钻进摄像头区域。
+        x: win.leftInset
         y: -win.androidShift
-        width: parent.width
+        width: parent.width - win.leftInset - win.rightInset
         height: win.height
         visible: false
         z: 200
@@ -801,8 +827,10 @@ ApplicationWindow {
         // 不要用 anchors.fill: parent —— 软键盘开关后 Qt 会把 contentItem 的高度
         // 从"窗口高 - 底部安全区"改成"窗口高"（真机实测 758→806），贴满它的全屏层
         // 会整体下移一个安全区。这里固定按窗口高度摆放。
+        // 横屏挖孔避让：覆盖层从安全区外沿起排，不让页面内容钻进摄像头区域。
+        x: win.leftInset
         y: -win.androidShift
-        width: parent.width
+        width: parent.width - win.leftInset - win.rightInset
         height: win.height
         visible: false
         z: 200
@@ -834,8 +862,10 @@ ApplicationWindow {
         // 不要用 anchors.fill: parent —— 软键盘开关后 Qt 会把 contentItem 的高度
         // 从"窗口高 - 底部安全区"改成"窗口高"（真机实测 758→806），贴满它的全屏层
         // 会整体下移一个安全区。这里固定按窗口高度摆放。
+        // 横屏挖孔避让：覆盖层从安全区外沿起排，不让页面内容钻进摄像头区域。
+        x: win.leftInset
         y: -win.androidShift
-        width: parent.width
+        width: parent.width - win.leftInset - win.rightInset
         height: win.height
         visible: false
         z: 200
@@ -859,8 +889,10 @@ ApplicationWindow {
         // 不要用 anchors.fill: parent —— 软键盘开关后 Qt 会把 contentItem 的高度
         // 从"窗口高 - 底部安全区"改成"窗口高"（真机实测 758→806），贴满它的全屏层
         // 会整体下移一个安全区。这里固定按窗口高度摆放。
+        // 横屏挖孔避让：覆盖层从安全区外沿起排，不让页面内容钻进摄像头区域。
+        x: win.leftInset
         y: -win.androidShift
-        width: parent.width
+        width: parent.width - win.leftInset - win.rightInset
         height: win.height
         visible: false
         z: 200
@@ -904,6 +936,10 @@ ApplicationWindow {
     }
 
     onActiveChanged: {
+        // 前台常亮：窗口（Activity）到前台就保持屏幕常亮，切后台交给系统正常休眠。
+        // 用 FLAG_KEEP_SCREEN_ON 而不是 WakeLock——不需要权限，窗口不可见即自动失效。
+        if (win.isAndroid)
+            Platform.setKeepScreenOn(active)
         if (!active && Settings.backgroundPlay && win.mediaUrl && Tray.available)
             Tray.notify("后台播放中", win.mediaTitle)
     }
@@ -914,5 +950,56 @@ ApplicationWindow {
         win.currentTab = ["home", "read", "watch", "vocab"].indexOf(saved) >= 0 ? saved : "home"
         if (Tray.available)
             Tray.attach(win)
+        // 参考福瑞音乐：窗口 attach 后实测 Qt 表面相对屏幕的偏移，
+        // 输入法的「显示/隐藏」与旋转都要重测，否则被 ROM 下移时底栏会溢出被裁。
+        Platform.refreshInsets()
+        // 前台常亮：冷启动时 onActiveChanged 可能早于组件完成，这里补一次。
+        if (win.isAndroid)
+            Platform.setKeepScreenOn(win.active)
+    }
+
+    // 横竖屏 / 分屏 / 软键盘导致的尺寸变化后重测表面偏移。
+    // 福瑞音乐在几何变化后 350/1000/2500ms 各重查一次（系统栏动画有过渡期），
+    // 这里用较短的两档覆盖大多数机型。
+    onHeightChanged: { if (win.isAndroid) delayedInsets.restart() }
+    onWidthChanged: { if (win.isAndroid) delayedInsets.restart() }
+    Timer {
+        id: delayedInsets
+        repeat: false
+        interval: 300
+        onTriggered: Platform.refreshInsets()
+    }
+
+    // ---- Android 启动窗口几何自愈（防竞态复发）----
+    // Qt 6.11 启动初期会把 cutoutMode 重置→窗口短暂 fit 到状态栏下→守卫线程
+    // 自愈回全屏。androidShift 依赖 contentItem.y / topInset，这些值分属不同
+    // 时刻；头 20 秒每秒重测一次 insets（applyInsets 只在变化时 emit，开销
+    // 可忽略），insets 变化时打一条几何日志便于 logcat 取证。
+    function logGeom(tag) {
+        if (!win.isAndroid)
+            return
+        console.log("[geom] " + tag
+                    + " win=" + win.width + "x" + win.height
+                    + " topInset=" + win.topInset + " bottomInset=" + win.bottomInset
+                    + " ciY=" + win.contentItem.y + " shift=" + win.androidShift
+                    + " navBar=" + navBar.y + "+" + navBar.height)
+    }
+    Timer {
+        id: geomHeal
+        interval: 1000
+        repeat: true
+        running: win.isAndroid
+        property int tick: 0
+        onTriggered: {
+            tick++
+            if (tick <= 20)
+                Platform.refreshInsets()
+            else
+                geomHeal.stop()
+        }
+    }
+    Connections {
+        target: Platform
+        function onInsetsChanged() { win.logGeom("insetsChanged") }
     }
 }

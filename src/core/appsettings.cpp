@@ -34,7 +34,9 @@ AppSettings::AppSettings(QObject *parent)
     m_fontScale = m_settings.value(QStringLiteral("ui/fontScale"), 1.0).toDouble();
     // MyMemory works reliably from CN networks; the free Google gtx endpoint
     // redirects to an abuse/captcha page there.
-    m_translationProvider = m_settings.value(QStringLiteral("translate/provider"), 1).toInt();
+    // 默认走 B站 Index-Translate（免 key、国内直连）。旧版本存下来的 0/1/2
+    // 会原样读回，仍可用；新装用户直接得到可用的源。
+    m_translationProvider = m_settings.value(QStringLiteral("translate/provider"), 4).toInt();
     m_autoTranslate = m_settings.value(QStringLiteral("translate/autoSentences"), false).toBool();
     m_backgroundPlay = m_settings.value(QStringLiteral("player/backgroundPlay"), true).toBool();
     m_showPhonetic = m_settings.value(QStringLiteral("learn/showPhonetic"), true).toBool();

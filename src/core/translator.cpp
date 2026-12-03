@@ -8,6 +8,7 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QRegularExpression>
+#include <QStringList>
 #include <QDateTime>
 #include <QCryptographicHash>
 #include <QScopedValueRollback>
@@ -23,6 +24,33 @@ QString cleanYoudaoText(QString text)
     static const QRegularExpression tagRe(QStringLiteral("<[^>]*>"));
     text.remove(tagRe);
     text.replace(QStringLiteral("&nbsp;"), QStringLiteral(" "));
+    return text.trimmed();
+}
+
+// B站 Index-Translate 是 2B 的 chat 模型，偶尔会在译文外面套代码块、
+// 加「译文：」前缀或补一句客套话。这里剥掉外壳，只留纯译文。
+QString cleanBilibiliText(QString text)
+{
+    text = text.trimmed();
+    if (text.startsWith(QLatin1String("```"))) {
+        const int nl = text.indexOf(QLatin1Char('\n'));
+        if (nl >= 0)
+            text = text.mid(nl + 1);
+        const int fence = text.lastIndexOf(QLatin1String("```"));
+        if (fence >= 0)
+            text = text.left(fence);
+    }
+    static const QStringList prefixes = {
+        QStringLiteral("译文："), QStringLiteral("译文:"),
+        QStringLiteral("翻译："), QStringLiteral("翻译:"),
+        QStringLiteral("Translation:"), QStringLiteral("译文是：")
+    };
+    for (const QString &p : prefixes) {
+        if (text.startsWith(p)) {
+            text = text.mid(p.size());
+            break;
+        }
+    }
     return text.trimmed();
 }
 } // namespace
@@ -267,13 +295,13 @@ void Translator::onlineTranslate(const QString &text, const QString &key, int re
 void Translator::startOnline(const QString &text, const QString &key, int requestId,
                              bool isWord, const QString &originalWord)
 {
-    int provider = m_settings ? m_settings->translationProvider() : MyMemory;
-    // 免费的 Google 接口在国内会 302 到验证码页；直接换国内可达的源，
-    // 省掉每一次查词都白等一轮超时。
-    if (provider == Google)
-        provider = hasYoudaoCredentials() ? Youdao : MyMemory;
+    int provider = m_settings ? m_settings->translationProvider() : Bilibili;
+    // Google 在国内 302 到验证码页、Libre 公共实例 403，都不可用；
+    // 旧设置值静默导向实测可用的 B站，省掉每句白等一轮超时。
+    if (provider == Google || provider == LibreTranslate)
+        provider = Bilibili;
     if (provider == Youdao && !hasYoudaoCredentials())
-        provider = MyMemory;
+        provider = Bilibili;
     issueOnlineRequest(provider, text, key, requestId, isWord, originalWord, true);
 }
 
@@ -308,13 +336,10 @@ void Translator::issueOnlineRequest(int provider, const QString &text, const QSt
 
     const QString encoded = HttpClient::urlEncode(text);
 
-    // 失败只降级一次：MyMemory 与有道互补，一个被限流时另一个通常还能用。
+    // 失败只降级一次：B站与 MyMemory 互补（一个限流时另一个通常可用），
+    // 有道走的是用户自己的密钥，不拉进自动降级链以免消耗其付费额度。
     auto fallback = [this, text, key, requestId, isWord, originalWord, provider]() -> bool {
-        int next = -1;
-        if (provider != MyMemory)
-            next = MyMemory;
-        else if (hasYoudaoCredentials())
-            next = Youdao;
+        int next = (provider == Bilibili) ? MyMemory : Bilibili;
         if (next < 0)
             return false;
         if (m_inFlight > 0)
@@ -345,12 +370,29 @@ void Translator::issueOnlineRequest(int provider, const QString &text, const QSt
                     source = QStringLiteral("youdao");
                 }
             } else if (provider == MyMemory) {
-                translation = reply.json.value(QStringLiteral("responseData")).toObject()
-                                  .value(QStringLiteral("translatedText")).toString();
-                ok = !translation.isEmpty()
+                const QJsonObject data = reply.json.value(QStringLiteral("responseData")).toObject();
+                translation = data.value(QStringLiteral("translatedText")).toString();
+                // 匿名 IP 的日配额用尽时，MyMemory 仍返回 HTTP 200 + 一条英文警告当作
+                // translatedText。若当成译文，界面会显示一大段 "MYMEMORY WARNING..."，
+                // 用户看到的就是「翻译没效果/一堆乱码英文」。必须判为失败走降级。
+                const bool quotaOut = reply.json.value(QStringLiteral("quotaFinished")).toBool()
+                        || translation.startsWith(QStringLiteral("MYMEMORY WARNING"),
+                                                  Qt::CaseInsensitive);
+                ok = !translation.isEmpty() && !quotaOut
                         && !translation.startsWith(QStringLiteral("QUERY LENGTH"))
                         && !translation.startsWith(QStringLiteral("INVALID"));
                 source = QStringLiteral("mymemory");
+            } else if (provider == Bilibili) {
+                // OpenAI 兼容响应：choices[0].message.content。模型偶尔会带
+                // 客套话/代码块，cleanBilibiliText 统一剥掉。
+                const QJsonArray choices = reply.json.value(QStringLiteral("choices")).toArray();
+                if (!choices.isEmpty()) {
+                    translation = cleanBilibiliText(
+                        choices.first().toObject().value(QStringLiteral("message")).toObject()
+                            .value(QStringLiteral("content")).toString());
+                    ok = !translation.isEmpty();
+                }
+                source = QStringLiteral("bilibili");
             } else if (provider == LibreTranslate) {
                 translation = reply.json.value(QStringLiteral("translatedText")).toString();
                 ok = !translation.isEmpty();
@@ -408,11 +450,44 @@ void Translator::issueOnlineRequest(int provider, const QString &text, const QSt
             callback, 8000);
         break;
     }
+    case Bilibili: {
+        // B站 Index-Translate：免 key、OpenAI 兼容、国内直连。
+        // 模型名必须精确匹配 /v1/models 返回的 id（Index-Translate-2B）。
+        // system 消息约束「只输出译文」，避免 2B 模型回一段对话式客套话。
+        QJsonObject sysMsg;
+        sysMsg.insert(QStringLiteral("role"), QStringLiteral("system"));
+        sysMsg.insert(QStringLiteral("content"),
+                      QStringLiteral("你是专业翻译引擎。把用户输入完整翻译成简体中文，"
+                                     "只输出译文本身，不要解释、注释、拼音或原文。"
+                                     "保留原有段落与标点语气。"));
+        QJsonObject userMsg;
+        userMsg.insert(QStringLiteral("role"), QStringLiteral("user"));
+        userMsg.insert(QStringLiteral("content"), text);
+        QJsonArray messages;
+        messages.append(sysMsg);
+        messages.append(userMsg);
+        QJsonObject payload;
+        payload.insert(QStringLiteral("model"), QStringLiteral("Index-Translate-2B"));
+        payload.insert(QStringLiteral("messages"), messages);
+        payload.insert(QStringLiteral("stream"), false);
+        payload.insert(QStringLiteral("temperature"), 0.1);
+        const QByteArray body = QJsonDocument(payload).toJson(QJsonDocument::Compact);
+        HttpClient::instance()->request(
+            QStringLiteral("POST"),
+            QStringLiteral("https://index-translate.bilibili.com/v1/chat/completions"),
+            body,
+            {{QByteArray("Content-Type"), QByteArray("application/json")}},
+            callback, 20000);
+        break;
+    }
     case MyMemory:
         // 免 key、国内可直连；单次最多 500 字节，句子足够用。
+        // de= 传应用标识邮箱：MyMemory 对匿名 IP 每日配额很低（往往几小时就耗尽，
+        // 之后返回 WARNING 文本），带邮箱的请求走独立配额、额度高得多。
         HttpClient::instance()->get(
-            QStringLiteral("https://api.mymemory.translated.net/get?q=%1&langpair=%2%7Czh-CN")
-                .arg(encoded, m_language),
+            QStringLiteral("https://api.mymemory.translated.net/get?q=%1&langpair=%2%7Czh-CN&de=%3")
+                .arg(encoded, m_language,
+                     QStringLiteral("furui@polyglot.app")),
             callback, 8000);
         break;
     case LibreTranslate: {

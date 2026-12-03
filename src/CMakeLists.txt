@@ -92,7 +92,10 @@ if(FURUI_HAVE_EDGE_TTS)
     target_compile_definitions(FuruiFrench PRIVATE FURUI_HAVE_EDGE_TTS=1)
 endif()
 
+# HttpClient 需要 zlib 解压部分 CDN（如 news.un.org）强制返回的 gzip。
+# 两端工具链都自带：MinGW 的 libz.a、Android NDK sysroot 的 libz.so。
 target_link_libraries(FuruiFrench PRIVATE
+    z
     Qt6::Core
     Qt6::Gui
     Qt6::Network
@@ -138,7 +141,7 @@ if(ANDROID)
 
     set_target_properties(FuruiFrench PROPERTIES
         QT_ANDROID_PACKAGE_SOURCE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/platform/android-qt6"
-        QT_ANDROID_PACKAGE_NAME "cn.furui.french"
+        QT_ANDROID_PACKAGE_NAME "com.polyglot"
         QT_ANDROID_VERSION_NAME "${PROJECT_VERSION}"
         QT_ANDROID_VERSION_CODE ${FURUI_ANDROID_VERSION_CODE}
         QT_ANDROID_MIN_SDK_VERSION 24

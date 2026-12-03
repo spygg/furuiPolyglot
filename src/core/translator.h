@@ -19,7 +19,9 @@ class Translator : public QObject
     Q_OBJECT
 
 public:
-    enum Provider { Google = 0, MyMemory = 1, LibreTranslate = 2, Youdao = 3 };
+    // B站 Index-Translate：免 key、OpenAI 兼容、国内直连，实测译文质量最好，
+    // 作为默认源；Google/Libre 在国内被拦截，保留枚举仅为兼容旧设置值。
+    enum Provider { Google = 0, MyMemory = 1, LibreTranslate = 2, Youdao = 3, Bilibili = 4 };
     Q_ENUM(Provider)
 
     explicit Translator(AppSettings *settings, QObject *parent = nullptr);

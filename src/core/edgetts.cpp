@@ -3,7 +3,9 @@
 #include "edgetoken.h"
 
 #include <QAudioOutput>
-#include <QBuffer>
+#include <QDir>
+#include <QFile>
+#include <QStandardPaths>
 #include <QCryptographicHash>
 #include <QDateTime>
 #include <QDebug>
@@ -70,7 +72,7 @@ EdgeTts::EdgeTts(QObject *parent)
     , m_ws(new QWebSocket(QStringLiteral("FuruiFrench/1.0"), QWebSocketProtocol::Version13, this))
     , m_player(new QMediaPlayer(this))
     , m_audioOut(new QAudioOutput(this))
-    , m_playBuffer(new QBuffer(this))
+
     , m_timeout(new QTimer(this))
 {
     m_player->setAudioOutput(m_audioOut);
@@ -130,7 +132,7 @@ EdgeTts::EdgeTts(QObject *parent)
     connect(m_player, &QMediaPlayer::mediaStatusChanged, this, [this](QMediaPlayer::MediaStatus status) {
         if (status == QMediaPlayer::EndOfMedia) {
             m_playing = false;
-            m_playBuffer->close();
+            clearTmp();
             if (!m_queue.isEmpty())
                 startNext();
             else
@@ -149,7 +151,7 @@ void EdgeTts::speak(const QString &text, const QString &langCode)
     // 打断当前合成/播放，立即开始新条目
     m_ws->abort();
     m_player->stop();
-    m_playBuffer->close();
+    clearTmp();
     m_busy = false;
     m_playing = false;
     m_timeout->stop();
@@ -169,7 +171,7 @@ void EdgeTts::stop()
     m_queue.clear();
     m_ws->abort();
     m_player->stop();
-    m_playBuffer->close();
+    clearTmp();
     m_busy = false;
     m_playing = false;
     m_timeout->stop();
@@ -226,11 +228,34 @@ void EdgeTts::startPlayback()
     m_playing = true;
     qInfo().noquote() << QStringLiteral("[speech] Edge 在线语音合成成功（%1 字节，%2）")
                              .arg(m_audio.size()).arg(voiceNameFor(m_current.lang));
-    m_playBuffer->close();
-    m_playBuffer->setBuffer(&m_audio);
-    m_playBuffer->open(QIODevice::ReadOnly);
-    m_player->setSourceDevice(m_playBuffer);
+    // Android 上 QMediaPlayer::setSourceDevice(QBuffer) 常不出声：
+    // 把 mp3 写到临时文件，用本地文件 URL 播放（各平台行为一致）。
+    clearTmp();
+    const QString dir = QStandardPaths::writableLocation(QStandardPaths::TempLocation);
+    if (!dir.isEmpty())
+        QDir().mkpath(dir);
+    m_tmpMp3 = QDir(dir.isEmpty() ? QStringLiteral(".") : dir)
+                   .filePath(QStringLiteral("furui_edge_tts.mp3"));
+    {
+        QFile f(m_tmpMp3);
+        if (f.open(QIODevice::WriteOnly)) {
+            f.write(m_audio);
+            f.close();
+        } else {
+            qWarning() << "[speech] 无法写入临时语音文件：" << m_tmpMp3;
+        }
+    }
+    m_player->setSource(QUrl::fromLocalFile(m_tmpMp3));
     m_player->play();
+}
+
+void EdgeTts::clearTmp()
+{
+    if (m_tmpMp3.isEmpty())
+        return;
+    m_player->setSource(QUrl());
+    QFile::remove(m_tmpMp3);
+    m_tmpMp3.clear();
 }
 
 void EdgeTts::finishItem(bool success, const QString &reason)

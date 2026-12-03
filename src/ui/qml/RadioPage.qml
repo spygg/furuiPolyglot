@@ -20,6 +20,24 @@ Item {
     }
     readonly property bool isPlaying: win.playing && win.mediaKind === "radio"
     readonly property bool isThis: page.current !== null && win.mediaId === page.current.id
+
+    // CGTN Radio Français 官方每天 07:00–13:00（北京时间）休台，此时 HLS 源
+    // 本身是数字静音，并非播放器故障。这里按分钟刷新，在 hero 卡上给出提示。
+    property int clockTick: 0
+    readonly property bool cgtnOffAir: {
+        page.clockTick
+        if (!page.current || page.current.id !== "radio-fr")
+            return false
+        const h = (new Date().getUTCHours() + 8) % 24
+        return h >= 7 && h < 13
+    }
+    Timer {
+        interval: 60000
+        repeat: true
+        running: true
+        triggeredOnStart: true
+        onTriggered: page.clockTick++
+    }
     // 手机竖屏（约 360dp）时 hero 卡横向很挤：唱盘与播放键缩小、标题降一号字，
     // 否则 "CGTN Radio Français" 会被省略成 "CGTN …"。
     readonly property bool narrow: width < Theme.px(420)
@@ -50,7 +68,7 @@ Item {
                     font.bold: true
                 }
                 Text {
-                    text: "CGTN 电台直播 · 支持后台收听，拔耳机自动暂停"
+                    text: "CGTN 电台直播 · 支持后台收听"
                     color: Theme.faintText
                     font.pixelSize: Theme.fontXs
                 }
@@ -141,10 +159,10 @@ Item {
                         spacing: Theme.px(5)
 
                         Rectangle {
-                            Layout.preferredWidth: Theme.px(54)
+                            Layout.preferredWidth: page.cgtnOffAir ? Theme.px(64) : Theme.px(54)
                             Layout.preferredHeight: Theme.px(18)
                             radius: Theme.px(4)
-                            color: "#D9291C"
+                            color: page.cgtnOffAir ? "#6B7280" : "#D9291C"
                             Row {
                                 anchors.centerIn: parent
                                 spacing: Theme.px(4)
@@ -161,7 +179,7 @@ Item {
                                 }
                                 Text {
                                     anchors.verticalCenter: parent.verticalCenter
-                                    text: "LIVE"
+                                    text: page.cgtnOffAir ? "OFF AIR" : "LIVE"
                                     color: "white"
                                     font.pixelSize: Theme.px(10)
                                     font.bold: true
@@ -181,8 +199,11 @@ Item {
                         }
                         Text {
                             Layout.fillWidth: true
-                            text: page.current ? (page.current.desc || "") : ""
-                            color: "#BFC9DC"
+                            // 休台时直接替换副标题，避免 hero 卡多一行文字被裁切。
+                            text: page.cgtnOffAir
+                                  ? "休台时段 · 北京时间 13:00 恢复直播"
+                                  : (page.current ? (page.current.desc || "") : "")
+                            color: page.cgtnOffAir ? "#E8C583" : "#BFC9DC"
                             font.pixelSize: Theme.fontXs
                             wrapMode: Text.WordWrap
                             maximumLineCount: 2
@@ -343,8 +364,10 @@ Item {
 
                             Text {
                                 visible: stationCard.active && win.playing
-                                text: "直播中"
-                                color: Theme.accent
+                                text: stationCard.entry.id === "radio-fr" && page.cgtnOffAir
+                                      ? "休台" : "直播中"
+                                color: stationCard.entry.id === "radio-fr" && page.cgtnOffAir
+                                       ? Theme.faintText : Theme.accent
                                 font.pixelSize: Theme.fontXs
                                 font.bold: true
                             }

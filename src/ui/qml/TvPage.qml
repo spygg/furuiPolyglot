@@ -25,15 +25,6 @@ Item {
                 font.pixelSize: Theme.fontXl
                 font.bold: true
             }
-            Text {
-                anchors.left: parent.left
-                anchors.leftMargin: Theme.spaceMd
-                anchors.topMargin: -Theme.spaceSm
-                text: "切换页面或隐藏窗口后仍可继续收听"
-                color: Theme.faintText
-                font.pixelSize: Theme.fontXs
-            }
-
             Grid {
                 anchors.left: parent.left
                 anchors.right: parent.right

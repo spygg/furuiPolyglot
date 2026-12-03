@@ -10,6 +10,11 @@
 #include <QTimer>
 #include <QUrl>
 
+// UN 等站点的 CDN 无视 Accept-Encoding: identity 强制返回 gzip，裸字节
+// 交给 QXmlStreamReader 只会得到空文档。用 zlib 自动识别 gzip/zlib 两种
+// 封装解压；两端工具链都自带 zlib（MinGW libz.a / Android NDK libz.so）。
+#include <zlib.h>
+
 namespace {
 
 const char *kUserAgent = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
@@ -52,6 +57,37 @@ QByteArray headerValue(const QByteArray &headerBlock, const char *name)
             return line.mid(colon + 1).trimmed();
     }
     return {};
+}
+
+// gzip（RFC 1952）/ zlib（RFC 1950）统一解压。inflateInit2 的 windowBits
+// 取 15+32 让 zlib 自动探测封装，两种都能解；既兼容 UN 的强制 gzip，也
+// 兼容少见的 zlib 编码。返回空表示数据无效或不是压缩流，调用方保留原样。
+QByteArray inflateBody(const QByteArray &data)
+{
+    if (data.size() < 2)
+        return {};
+    z_stream stream{};
+    if (inflateInit2(&stream, 15 + 32) != Z_OK)
+        return {};
+    stream.next_in = reinterpret_cast<Bytef *>(const_cast<char *>(data.constData()));
+    stream.avail_in = static_cast<uInt>(data.size());
+
+    QByteArray out;
+    char buffer[16384];
+    int status = Z_OK;
+    while (status == Z_OK) {
+        stream.next_out = reinterpret_cast<Bytef *>(buffer);
+        stream.avail_out = static_cast<uInt>(sizeof(buffer));
+        status = inflate(&stream, Z_NO_FLUSH);
+        const int produced = int(sizeof(buffer)) - int(stream.avail_out);
+        if (produced > 0)
+            out.append(buffer, produced);
+        if (status == Z_BUF_ERROR && produced == 0)
+            break; // 没有进展，避免死循环
+    }
+    const bool ok = (status == Z_STREAM_END);
+    inflateEnd(&stream);
+    return ok ? out : QByteArray();
 }
 
 int statusOf(const QByteArray &headerBlock)
@@ -266,6 +302,20 @@ private:
 
         if (headerValue(head, "Transfer-Encoding").toLower().contains("chunked"))
             payload = decodeChunked(payload);
+
+        // 有的 CDN（news.un.org）无视 identity 请求头强制 gzip。按响应头
+        // 或魔数判断后解压；解压失败就保留原始字节，交给上层自行报错。
+        const bool gzipped = headerValue(head, "Content-Encoding").toLower().contains("gzip")
+            || (payload.size() >= 2
+                && static_cast<unsigned char>(payload[0]) == 0x1f
+                && static_cast<unsigned char>(payload[1]) == 0x8b);
+        if (gzipped) {
+            const QByteArray inflated = inflateBody(payload);
+            if (!inflated.isEmpty())
+                payload = inflated;
+            else
+                qWarning().noquote() << QStringLiteral("[http] gzip 解压失败 %1").arg(m_url.toString());
+        }
 
         const int code = status;
         const bool redirect = (code == 301 || code == 302 || code == 303

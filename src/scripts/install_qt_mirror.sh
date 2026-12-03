@@ -203,6 +203,10 @@ for c in $(echo "$COMPONENTS" | tr ',' ' '); do
             # qtspeech 提供 Qt6::TextToSpeech（单词/句子朗读，走系统 TTS，离线即时）
             install_group "$group" "qt.qt6.$NO_DOTS.addons.qtspeech.android_arm64_v8a" \
                 "$OUTDIR/$VERSION/android_arm64_v8a"
+            # qtwebsockets 提供 Qt6::WebSockets：本机没有对应语种语音包时，
+            # 用 Edge 在线神经语音兜底（缺这个模块在线朗读会被整体编译掉）。
+            install_group "$group" "qt.qt6.$NO_DOTS.addons.qtwebsockets.android_arm64_v8a" \
+                "$OUTDIR/$VERSION/android_arm64_v8a"
             find "$OUTDIR/$VERSION/android_arm64_v8a" -name 'Qt6MultimediaConfig.cmake' | grep -q . \
                 || { die "未找到 Qt6MultimediaConfig.cmake"; }
             ;;
@@ -238,6 +242,8 @@ for c in $(echo "$COMPONENTS" | tr ',' ' '); do
                 "$OUTDIR/$VERSION/mingw_64"
             install_group "$group" "qt.qt6.$NO_DOTS.addons.qtspeech.win64_mingw" \
                 "$OUTDIR/$VERSION/mingw_64"
+            install_group "$group" "qt.qt6.$NO_DOTS.addons.qtwebsockets.win64_mingw" \
+                "$OUTDIR/$VERSION/mingw_64"
             [ -f "$OUTDIR/$VERSION/mingw_64/bin/windeployqt.exe" ] \
                 || { die "未找到 windeployqt.exe，Windows kit 不完整"; }
             find "$OUTDIR/$VERSION/mingw_64" -name 'Qt6MultimediaConfig.cmake' | grep -q . \
@@ -256,6 +262,8 @@ for c in $(echo "$COMPONENTS" | tr ',' ' '); do
                 "$OUTDIR/$VERSION/gcc_64"
             install_group "$group" "qt.qt6.$NO_DOTS.addons.qtspeech.linux_gcc_64" \
                 "$OUTDIR/$VERSION/gcc_64"
+            install_group "$group" "qt.qt6.$NO_DOTS.addons.qtwebsockets.linux_gcc_64" \
+                "$OUTDIR/$VERSION/gcc_64"
             [ -x "$OUTDIR/$VERSION/gcc_64/bin/qmake" ] \
                 || { die "未找到 qmake，Linux kit 安装不完整"; }
             ;;
@@ -269,6 +277,8 @@ for c in $(echo "$COMPONENTS" | tr ',' ' '); do
             install_group "$group" "qt.qt6.$NO_DOTS.addons.qtshadertools.clang_64" \
                 "$OUTDIR/$VERSION/macos"
             install_group "$group" "qt.qt6.$NO_DOTS.addons.qtspeech.clang_64" \
+                "$OUTDIR/$VERSION/macos"
+            install_group "$group" "qt.qt6.$NO_DOTS.addons.qtwebsockets.clang_64" \
                 "$OUTDIR/$VERSION/macos"
             [ -x "$OUTDIR/$VERSION/macos/bin/macdeployqt" ] \
                 || { die "未找到 macdeployqt，macOS kit 安装不完整"; }

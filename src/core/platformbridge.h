@@ -13,7 +13,11 @@
 class PlatformBridge : public QObject
 {
     Q_OBJECT
+    // 边到边安全区（dp）：left/right 用于横屏挖孔，top 是纯状态栏高度，
+    // bottom 是三键导航条/手势条高度。桌面平台四边恒为 0。
+    Q_PROPERTY(int leftInset READ leftInset NOTIFY insetsChanged)
     Q_PROPERTY(int topInset READ topInset NOTIFY insetsChanged)
+    Q_PROPERTY(int rightInset READ rightInset NOTIFY insetsChanged)
     Q_PROPERTY(int bottomInset READ bottomInset NOTIFY insetsChanged)
     Q_PROPERTY(bool isAndroid READ isAndroid CONSTANT)
     Q_PROPERTY(bool ducked READ ducked NOTIFY duckedChanged)
@@ -22,7 +26,9 @@ public:
     explicit PlatformBridge(QObject *parent = nullptr);
     static PlatformBridge *instance();
 
+    int leftInset() const { return m_leftInset; }
     int topInset() const { return m_topInset; }
+    int rightInset() const { return m_rightInset; }
     int bottomInset() const { return m_bottomInset; }
     bool isAndroid() const;
     bool ducked() const { return m_ducked; }
@@ -32,13 +38,25 @@ public:
 
     Q_INVOKABLE void acquireAudioFocus();
     Q_INVOKABLE void releaseAudioFocus();
-    Q_INVOKABLE void setLightSystemBars(bool light);
+    // light=true 表示浅色主题（状态栏用深色图标）；argb 是挖孔区域底色，
+    // 由调用方传 QML 报头色（Theme.surface），保证无缝且随主题切换。
+    Q_INVOKABLE void setLightSystemBars(bool light, unsigned int argb = 0xFFFFFFFF);
+    // 前台常亮：窗口可见期间保持屏幕常亮（FLAG_KEEP_SCREEN_ON）。
+    // QML 在 activeChanged 时调用，切后台自动失效，无需 WakeLock/权限。
+    Q_INVOKABLE void setKeepScreenOn(bool on);
+    // 打开系统文件选择器导入 txt/md；选完发 bookFilePicked(本地路径)。
+    // 桌面端直接走 QML FileDialog，不经过这里。
+    Q_INVOKABLE void pickBookFile();
     // Windows 11：无边框窗口的 DWM 圆角/边框色；其它平台空实现。
     Q_INVOKABLE void applyWindowEffects(QObject *window, bool dark);
 
+    // QML 在组件完成 / 尺寸变化时调用，重测表面偏移并重算安全区。
+    Q_INVOKABLE void refreshInsets();
+
     // Internal: called from JNI callbacks (Android UI thread).
     void handleAudioEvent(int event);
-    void handleInsets(int topDp, int bottomDp);
+    void handleInsets(int leftDp, int topDp, int rightDp, int bottomDp);
+    void handleBookPicked(const QString &path);
 
 signals:
     // Another app took audio focus (or headphones were unplugged).
@@ -47,10 +65,30 @@ signals:
     void resumeRequested();
     void duckedChanged();
     void insetsChanged();
+    // 系统文件选择器选完文件（已复制到应用私有目录）
+    void bookFilePicked(const QString &path);
 
 private:
+    // 参考福瑞音乐 PlatformAdapter：用 android.R.id.content 的 getLocationOnScreen
+    // 实测 Qt 表面在屏幕上的真实原点。部分 ROM（含真机 PLU110）把整个表面下移
+    // 一个状态栏高度，但 Qt 窗口高度不变、x/y 恒 0 —— 按窗口高度定位的底栏
+    // 会溢出屏幕被裁（底部导航只剩一条边）。这个偏移必须补进 bottom inset。
+    void querySurfaceOffset(double &offsetTopDp, double &offsetLeftDp);
+    // 用当前 pending 原始值 + 表面偏移算出最终四边 inset 并应用（gen 防旧值回写）。
+    void applyInsets(quint64 gen);
+
+    int m_pendingLeft = 0;
+    int m_pendingTop = 0;
+    int m_pendingRight = 0;
+    int m_pendingBottom = 0;
+    int m_leftInset = 0;
     int m_topInset = 0;
+    int m_rightInset = 0;
     int m_bottomInset = 0;
+    double m_surfaceOffsetTop = 0;
+    double m_surfaceOffsetLeft = 0;
+    // 旋转 / 窗口 attach 过渡期会连发 40→0 两组值；用序号保证只应用最后一组。
+    quint64 m_insetGen = 0;
     bool m_ducked = false;
     bool m_installed = false;
 };
