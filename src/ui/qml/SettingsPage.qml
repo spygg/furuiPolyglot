@@ -855,137 +855,16 @@ Item {
                             }
                         }
 
-                        // 两段式进度：下载段 → 校验段。两段各有自己的轨道，
-                        // 一眼能看出卡在「下载」还是「校验」，而不是一根条走两遍让人以为重来。
-                        Column {
+                        // 单根进度条，与福瑞音乐 reference/furuimusic 一致：
+                        // visible=downloading||verifying||downloadedPath；value=progress；总大小未知时 indeterminate
+                        ProgressBar {
                             width: parent.width
-                            spacing: Theme.px(6)
                             visible: Updater.downloading || Updater.verifying
                                      || Updater.downloadedPath.length > 0
-
-                            // —— 第一段：下载 ——
-                            Item {
-                                width: parent.width
-                                height: Theme.px(14)
-
-                                Text {
-                                    id: dlLabel
-                                    anchors.left: parent.left
-                                    anchors.verticalCenter: parent.verticalCenter
-                                    width: Theme.px(28)
-                                    text: "下载"
-                                    color: Theme.subText
-                                    font.pixelSize: Theme.fontXs
-                                }
-
-                                Item {
-                                    anchors.left: dlLabel.right
-                                    anchors.right: dlPct.left
-                                    anchors.rightMargin: Theme.px(8)
-                                    anchors.verticalCenter: parent.verticalCenter
-                                    height: Theme.px(6)
-
-                                    Rectangle {
-                                        anchors.fill: parent
-                                        radius: height / 2
-                                        color: Theme.cardAlt
-                                    }
-
-                                    Rectangle {
-                                        // 总大小未知（progress<0）时用一段固定宽度 + 半透明表示
-                                        // 「在动但不知道还剩多少」
-                                        width: Updater.progress < 0
-                                               ? (Updater.downloading ? parent.width * 0.35 : 0)
-                                               : parent.width
-                                                 * Math.min(100, Math.max(0, Updater.progress)) / 100
-                                        height: parent.height
-                                        radius: height / 2
-                                        color: Theme.accent
-                                        opacity: Updater.progress < 0 && Updater.downloading ? 0.4 : 1
-
-                                        Behavior on width {
-                                            NumberAnimation { duration: 180 }
-                                        }
-                                    }
-                                }
-
-                                Text {
-                                    id: dlPct
-                                    anchors.right: parent.right
-                                    anchors.verticalCenter: parent.verticalCenter
-                                    width: Theme.px(88)
-                                    horizontalAlignment: Text.AlignRight
-                                    text: Updater.downloading
-                                          ? updateCard.fmtSize(Updater.downloadedBytes) + " / "
-                                            + updateCard.fmtSize(Updater.totalBytes)
-                                          : (Updater.downloadedPath.length > 0 ? "已完成" : "")
-                                    color: Theme.faintText
-                                    font.pixelSize: Theme.fontXs
-                                    elide: Text.ElideLeft
-                                }
-                            }
-
-                            // —— 第二段：校验（SHA-256 对照官方 digest）——
-                            Item {
-                                width: parent.width
-                                height: Theme.px(14)
-
-                                Text {
-                                    id: vfLabel
-                                    anchors.left: parent.left
-                                    anchors.verticalCenter: parent.verticalCenter
-                                    width: Theme.px(28)
-                                    text: "校验"
-                                    color: Theme.subText
-                                    font.pixelSize: Theme.fontXs
-                                }
-
-                                Item {
-                                    anchors.left: vfLabel.right
-                                    anchors.right: vfPct.left
-                                    anchors.rightMargin: Theme.px(8)
-                                    anchors.verticalCenter: parent.verticalCenter
-                                    height: Theme.px(6)
-
-                                    Rectangle {
-                                        anchors.fill: parent
-                                        radius: height / 2
-                                        color: Theme.cardAlt
-                                    }
-
-                                    Rectangle {
-                                        // 校验段的进度是「算到第几个字节」，不透明底、颜色稍浅，
-                                        // 与下载段的实心进度区分开
-                                        width: Updater.verifyProgress < 0
-                                               ? (Updater.verifying ? parent.width * 0.25 : 0)
-                                               : parent.width
-                                                 * Math.min(100, Math.max(0, Updater.verifyProgress)) / 100
-                                        height: parent.height
-                                        radius: height / 2
-                                        color: Theme.accent
-                                        opacity: Updater.verifyProgress < 0 && Updater.verifying ? 0.3 : 0.6
-
-                                        Behavior on width {
-                                            NumberAnimation { duration: 180 }
-                                        }
-                                    }
-                                }
-
-                                Text {
-                                    id: vfPct
-                                    anchors.right: parent.right
-                                    anchors.verticalCenter: parent.verticalCenter
-                                    width: Theme.px(88)
-                                    horizontalAlignment: Text.AlignRight
-                                    text: Updater.verifying
-                                          ? (Updater.verifyProgress >= 0
-                                             ? Updater.verifyProgress + "%" : "校验中…")
-                                          : (Updater.downloadedPath.length > 0 ? "已通过" : "")
-                                    color: Theme.faintText
-                                    font.pixelSize: Theme.fontXs
-                                    elide: Text.ElideLeft
-                                }
-                            }
+                            from: 0
+                            to: 100
+                            value: Updater.progress >= 0 ? Updater.progress : 0
+                            indeterminate: Updater.downloading && Updater.progress < 0
                         }
 
                         Row {

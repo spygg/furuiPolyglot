@@ -110,12 +110,21 @@ QString releaseAsset()
 
 // GitHub Releases 国内直连经常超时，这些是「前缀 + 完整原始 URL」式的公开反向代理。
 // 下载前会 Range 探测挑最快且真返回压缩包的一条，所以某条失效不影响其它条。
+// 与福瑞音乐 reference/furuimusic 的 githubProxyPrefixes() 一致（约定用法「前缀 + 完整原始 URL」）：
+// 实测可用 gh-proxy.com/gh-proxy.org/ghproxy.net/ghfast.top/githubproxy.cc；
+// gh.llkk.cc / mirror.ghproxy.com / github.moeyy.xyz / ghp.ci 部分网络下可用，保留为候选；探测是运行时做的。
 QStringList githubProxyPrefixes()
 {
     return {
         QStringLiteral("https://gh-proxy.com/"),
-        QStringLiteral("https://ghproxy.net/"),
         QStringLiteral("https://gh-proxy.org/"),
+        QStringLiteral("https://ghproxy.net/"),
+        QStringLiteral("https://ghfast.top/"),
+        QStringLiteral("https://githubproxy.cc/"),
+        QStringLiteral("https://gh.llkk.cc/"),
+        QStringLiteral("https://mirror.ghproxy.com/"),
+        QStringLiteral("https://github.moeyy.xyz/"),
+        QStringLiteral("https://ghp.ci/"),
     };
 }
 
@@ -807,6 +816,8 @@ void UpdateChecker::probeAndDownload(const QStringList &candidates, quint64 gen)
 
     for (const QString &urlString : candidates) {
         QList<QPair<QByteArray, QByteArray>> headers;
+        // 与福瑞音乐 reference/furuimusic probeAndDownload 一致：UA + Range 取前 2KB
+        headers << qMakePair(QByteArray("User-Agent"), QByteArray("Mozilla/5.0"));
         headers << qMakePair(QByteArray("Range"), QByteArrayLiteral("bytes=0-2047"));
         auto clock = std::make_shared<QElapsedTimer>();
         clock->start();
@@ -818,8 +829,10 @@ void UpdateChecker::probeAndDownload(const QStringList &candidates, quint64 gen)
                 ProbeState::Item item;
                 item.url = urlString;
                 // 只读 2KB 判断文件头：服务器忽略 Range 返回整包时 body 会被
-                // 整个缓冲（HttpClient 没有流式读取），但只在内存里过一遍
-                item.valid = r.ok() && looksLikeAsset(r.body.left(2048));
+                // 整个缓冲（HttpClient 没有流式读取），但只在内存里过一遍。
+                // 与 reference/furuimusic 一致：HTTP 2xx(200/206) 且真包头(PK/ELF)。
+                item.valid = r.ok() && (r.status == 200 || r.status == 206)
+                             && looksLikeAsset(r.body.left(2048));
                 item.elapsedMs = clock->elapsed();
                 state->items.append(item);
                 qInfo().noquote()
@@ -1254,15 +1267,15 @@ QString UpdateChecker::copyToDownloads()
 
 void UpdateChecker::downloadUpdate()
 {
-    if (m_checking || m_verifying || m_remoteVersion.isEmpty())
+    // 与福瑞音乐 reference/furuimusic downloadUpdate 一致：
+    // 每次下载都开启新代次：旧探测、下载、校验回调均不能改写本次结果；
+    // 下载中再调用＝重新下载（作废旧请求从头来）；不因 m_verifying 早退。
+    if (m_checking || m_remoteVersion.isEmpty())
         return;
-    // 下载中再点＝重新下载：递增 gen 让旧分块请求的迟到回调全部作废。
-    // 没有这条路径时，断网或线路卡死会把按钮锁死在「下载中」。
-    if (m_downloading) {
-        ++m_gen;
-        m_attemptOut.reset();
-        qInfo().noquote() << QStringLiteral("[update] 用户触发重新下载，作废在途请求");
-    }
+    ++m_gen;
+    m_attemptOut.reset();   // 作废在途分块，半成品交给 targetPath 清理
+    m_verifying = false;    // 旧校验的迟到回调由 gen 闸门丢弃
+    qInfo().noquote() << QStringLiteral("[update] 用户触发下载/重新下载，作废旧请求");
     m_downloading = true;
     m_verifying = false;
     m_progress = -1;
