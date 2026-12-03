@@ -805,11 +805,23 @@ QVariantMap ContentClient::flattenBook(const QVariantMap &book)
             paragraphs.append(h);
         }
         for (const QVariant &p : section.value(QStringLiteral("paragraphs")).toList()) {
-            const QString text = p.toString().trimmed();
+            // 段落既可以是纯字符串，也可以是已持久化译文的 {"fr": ..., "zh": ...} 对象
+            QString text;
+            QString zh;
+            const QVariantMap pmap = p.toMap();
+            if (!pmap.isEmpty()) {
+                text = pmap.value(QStringLiteral("fr")).toString().trimmed();
+                zh = pmap.value(QStringLiteral("zh")).toString();
+            } else {
+                text = p.toString().trimmed();
+            }
             if (text.isEmpty())
                 continue;
             QVariantMap para;
             para.insert(QStringLiteral("fr"), text);
+            // 已保存过的本地译文：带出来，阅读器据此跳过在线重翻
+            if (!zh.isEmpty())
+                para.insert(QStringLiteral("zh"), zh);
             paragraphs.append(para);
             words += text.count(QLatin1Char(' ')) + 1;
         }
@@ -1081,6 +1093,128 @@ QVariantMap ContentClient::storeBook(const QString &rawText, const QString &fall
     m_bundledReadings.prepend(item);
     finishReadingMerge(m_unReadings, m_readingGeneration);
     return item;
+}
+
+bool ContentClient::saveTranslation(const QString &id, const QString &source,
+                                   const QString &translation)
+{
+    if (id.isEmpty() || source.trimmed().isEmpty() || translation.isEmpty())
+        return false;
+
+    const QString needle = source.trimmed();
+
+    // 把 source 匹配的段落 zh 设为 translation（含重复段落全部写回）；返回是否发生变更。
+    auto patchParagraphs = [&](QVariantList &paras) -> bool {
+        bool changed = false;
+        for (int j = 0; j < paras.size(); ++j) {
+            QVariantMap pm = paras.at(j).toMap();
+            if (pm.value(QStringLiteral("fr")).toString().trimmed() != needle)
+                continue;
+            if (pm.value(QStringLiteral("zh")).toString() == translation)
+                continue;                     // 已存过同样译文
+            pm.insert(QStringLiteral("zh"), translation);
+            paras[j] = pm;
+            changed = true;
+        }
+        return changed;
+    };
+
+    bool persisted = false;
+
+    // ---- 1) 落盘：写回 booksDir()/<id>.json ----
+    const QString filePath = QDir(booksDir()).filePath(id + QStringLiteral(".json"));
+    QFile file(filePath);
+    if (file.open(QIODevice::ReadOnly)) {
+        QJsonDocument doc = QJsonDocument::fromJson(file.readAll());
+        file.close();
+        if (doc.isObject()) {
+            QJsonObject root = doc.object();
+            QJsonArray sections = root.value(QStringLiteral("sections")).toArray();
+            bool found = false;
+            bool modified = false;
+            for (int s = 0; s < sections.size(); ++s) {
+                QJsonObject section = sections.at(s).toObject();
+                QJsonArray paras = section.value(QStringLiteral("paragraphs")).toArray();
+                bool sectionModified = false;
+                for (int p = 0; p < paras.size(); ++p) {
+                    const QJsonValue pv = paras.at(p);
+                    QString text;
+                    QJsonObject pobj;
+                    if (pv.isString()) {
+                        text = pv.toString();
+                    } else if (pv.isObject()) {
+                        pobj = pv.toObject();
+                        text = pobj.value(QStringLiteral("fr")).toString();
+                    } else {
+                        continue;
+                    }
+                    if (text.trimmed() != needle)
+                        continue;
+                    found = true;
+                    if (pobj.value(QStringLiteral("zh")).toString() == translation)
+                        continue;             // 已存过同样译文
+                    if (pv.isString()) {
+                        QJsonObject np;
+                        np.insert(QStringLiteral("fr"), text);
+                        np.insert(QStringLiteral("zh"), translation);
+                        paras.replace(p, np);
+                    } else {
+                        pobj.insert(QStringLiteral("zh"), translation);
+                        paras.replace(p, pobj);
+                    }
+                    sectionModified = true;
+                    modified = true;
+                }
+                if (sectionModified) {
+                    section.insert(QStringLiteral("paragraphs"), paras);
+                    sections.replace(s, section);
+                }
+            }
+            if (found) {
+                persisted = true;
+                if (modified && file.open(QIODevice::WriteOnly | QIODevice::Truncate)) {
+                    root.insert(QStringLiteral("sections"), sections);
+                    file.write(QJsonDocument(root).toJson(QJsonDocument::Indented));
+                    file.close();
+                }
+            }
+        }
+    }
+
+    // 只有落盘成功才同步内存，避免内置只读书“内存有译文、重启丢失”。
+    if (!persisted)
+        return false;
+
+    // ---- 2) 同步内存：m_bookReadings / m_bundledReadings ----
+    auto patchList = [&](QVariantList &list) {
+        for (int i = 0; i < list.size(); ++i) {
+            QVariantMap item = list.at(i).toMap();
+            if (item.value(QStringLiteral("id")).toString() != id)
+                continue;
+            QVariantList paras = item.value(QStringLiteral("paragraphs")).toList();
+            if (patchParagraphs(paras)) {
+                item.insert(QStringLiteral("paragraphs"), paras);
+                list[i] = item;
+            }
+            break;
+        }
+    };
+    patchList(m_bookReadings);
+    patchList(m_bundledReadings);
+
+    // ---- 3) 同步当前正在显示的 m_readings ----
+    const int row = m_readings->indexOf(QStringLiteral("id"), id);
+    if (row >= 0) {
+        QVariantMap item = m_readings->get(row);
+        QVariantList paras = item.value(QStringLiteral("paragraphs")).toList();
+        if (patchParagraphs(paras)) {
+            QVariantMap patch;
+            patch.insert(QStringLiteral("paragraphs"), paras);
+            m_readings->updateItem(row, patch);
+        }
+    }
+
+    return true;
 }
 
 bool ContentClient::hasBook(const QString &id) const

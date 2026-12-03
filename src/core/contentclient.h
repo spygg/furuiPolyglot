@@ -75,6 +75,13 @@ public:
     // 删除已导入的书（内置公版书不可删）。
     Q_INVOKABLE bool removeImportedBook(const QString &id);
 
+    // 持久化单段翻译：把 zh 写回 booksDir()/<id>.json 的对应段落（并同步内存列表），
+    // 下次打开/重启后 flattenBook 会带出本地译文，不再在线重翻。
+    // 仅对存储在本地的书（下载/导入，id 形如 book-import-*）生效；
+    // 内置只读书返回 false。source 为段落原文（trim 后匹配），translation 为非空译文。
+    Q_INVOKABLE bool saveTranslation(const QString &id, const QString &source,
+                                     const QString &translation);
+
     // 在线书库：随包索引（catalog.z，Gutenberg 目录快照）本地即时搜索，
     // 命中后从 Gutenberg 镜像下载正文，走和本地导入同一条解析管线。
     Q_INVOKABLE void searchBooks(const QString &keyword);

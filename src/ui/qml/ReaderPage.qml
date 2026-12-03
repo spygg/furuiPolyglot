@@ -128,6 +128,10 @@ Item {
                 "fr": source,
                 "zh": ok ? translation : ""
             })
+            // 翻译成功后把译文持久化到本地书 JSON（仅书籍），下次打开优先用本地译文、不再在线重翻
+            if (ok && translation.length > 0
+                    && page.book.book === true && (page.book.id || "").length > 0)
+                Content.saveTranslation(page.book.id, source, translation)
         }
     }
 
