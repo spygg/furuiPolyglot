@@ -861,6 +861,7 @@ QVariantList ContentClient::bookReadings() const
         if (!item.isEmpty())
             result.append(item);
     }
+    qInfo() << "[books]" << m_language << "内置名著" << result.size() << "本";
     return result;
 }
 
