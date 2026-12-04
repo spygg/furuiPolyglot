@@ -3,7 +3,7 @@ import QtQuick.Controls 2.15
 import QtQuick.Layouts 1.15
 import QtQuick.Dialogs
 
-// 每日法语阅读：分级双语文章库（A1–B2）+ 名著（内置公版 + 本地导入），带阅读进度。
+// 每日阅读：法语实时新闻（franceinfo 头条，逐段翻译）+ 名著（内置公版 + 在线书库 + 本地导入），带阅读进度。
 Item {
     id: page
 
@@ -11,8 +11,12 @@ Item {
 
     property string levelFilter: "全部"
     readonly property var progressMap: Settings.readingProgressAll
-    // 「名著」不是 CEFR 等级，单独放一个筛选页签：内置公版书 + 本地导入都归它。
-    readonly property var levels: ["全部", "A1", "A2", "B1", "B2", "名著"]
+    // 法语侧不再放静态分级范文，改成 franceinfo 实时新闻 + 名著；其它语种仍是
+    // A1–B2 分级短文。筛选页签跟着内容走，免得点开 A1 是空的。
+    readonly property bool gradedShortTexts: Content.language !== "fr"
+    readonly property var levels: gradedShortTexts
+        ? ["全部", "A1", "A2", "B1", "B2", "名著"]
+        : ["全部", "新闻", "名著"]
     // 在线书库索引只做了 fr / en 两种语言
     readonly property bool bookLibraryAvailable: Content.language === "fr"
                                                  || Content.language === "en"
@@ -38,6 +42,8 @@ Item {
             return true
         if (page.levelFilter === "名著")
             return item.category === "名著"
+        if (page.levelFilter === "新闻")
+            return item.category === "新闻"
         return item.level === page.levelFilter
     }
 
@@ -136,7 +142,9 @@ Item {
                     font.bold: true
                 }
                 Text {
-                    text: "分级双语短文 · 点词查义 · 进度自动保存"
+                    text: page.gradedShortTexts
+                          ? "分级双语短文 · 点词查义 · 进度自动保存"
+                          : "法语实时新闻 + 名著 · 点词查义 · 逐段翻译"
                     color: Theme.faintText
                     font.pixelSize: Theme.fontXs
                 }
@@ -563,7 +571,8 @@ Item {
                                 color: Theme.levelColor(model.level)
                                 Text {
                                     anchors.centerIn: parent
-                                    text: model.level || ""
+                                    // 新闻没有 CEFR 等级，标记直接显示来源类别
+                                    text: model.level || model.category || ""
                                     color: "white"
                                     font.pixelSize: Theme.px(10)
                                     font.bold: true
@@ -606,7 +615,10 @@ Item {
                                     font.pixelSize: Theme.px(10)
                                 }
                                 Text {
-                                    text: (model.paragraphs ? model.paragraphs.length : 0) + " 段"
+                                    // 新闻的段数要打开后抓全文才知道，这里改显示发布时间
+                                    text: model.category === "新闻"
+                                          ? (model.time || "").replace("T", " ").substring(5)
+                                          : (model.paragraphs ? model.paragraphs.length : 0) + " 段"
                                     color: Theme.faintText
                                     font.pixelSize: Theme.px(10)
                                 }

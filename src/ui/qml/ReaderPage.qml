@@ -135,6 +135,16 @@ Item {
         }
     }
 
+    Connections {
+        target: Content
+        // 新闻全文抓回来了：只有当前正在读的就是这条才替换，避免串台。
+        function onReadingBodyReady(readingId, paragraphs) {
+            if (!page.book.id || page.book.id !== readingId)
+                return
+            page.applyBody(paragraphs)
+        }
+    }
+
     function loadReading(item) {
         if (!item || !item.id)
             return
@@ -159,6 +169,10 @@ Item {
         // UN 在线文章逐段补中文；本地短文已有对照，不触发翻译。
         page.translateAllParagraphs()
         Settings.lastReadingId = item.id
+        // 新闻类条目 RSS 里只有导语：打开后再后台抓一次全文，抓到就替换段落
+        // （读着的这一段位置保持不变），抓不到就继续用导语。
+        if (item.remote === true && item.category === "新闻")
+            Content.fetchReadingBody(item.id)
         // 找到下一篇
         page.nextIndex = -1
         for (let i = 0; i < Content.readings.count; ++i) {
@@ -173,8 +187,37 @@ Item {
         restoreTimer.restart()
     }
 
-    function applyRestore() {
-        const max = Math.max(0, scroll.contentHeight - scroll.height)
+    // 全文到达：换掉导语段落，但保留已经翻好的译名（按原文回填）和当前滚动位置。
+    function applyBody(paragraphs) {
+        if (!paragraphs || paragraphs.length < 2)
+            return
+        const oldZh = ({})
+        for (let i = 0; i < paragraphModel.count; ++i) {
+            const row = paragraphModel.get(i)
+            if (row.zh)
+                oldZh[row.fr] = row.zh
+        }
+        const keepY = scroll.contentY
+        paragraphModel.clear()
+        let plain = ""
+        for (let i = 0; i < paragraphs.length; ++i) {
+            const original = paragraphs[i].fr || paragraphs[i].t || ""
+            if (!original)
+                continue
+            paragraphModel.append({
+                "fr": original,
+                "zh": oldZh[original] || paragraphs[i].zh || "",
+                "h": false
+            })
+            plain += (plain.length > 0 ? "\n" : "") + original
+        }
+        page.plainText = plain
+        page.translateQueued = []
+        page.translateAllParagraphs()
+        scroll.contentY = keepY
+    }
+
+    function applyRestore() {        const max = Math.max(0, scroll.contentHeight - scroll.height)
         scroll.contentY = Math.max(0, Math.min(max, page.pendingPct / 100 * max))
     }
 
@@ -382,7 +425,8 @@ Item {
                         color: Theme.levelColor(page.book.level)
                         Text {
                             anchors.centerIn: parent
-                            text: page.book.level || ""
+                            // 新闻没有 CEFR 等级，用类别占位，免得出现空白色块
+                            text: page.book.level || page.book.category || ""
                             color: "white"
                             font.pixelSize: Theme.px(11)
                             font.bold: true
@@ -390,7 +434,11 @@ Item {
                     }
                     Text {
                         anchors.verticalCenter: parent.verticalCenter
-                        text: (page.book.category || "") + "  ·  " + (page.book.minutes || 3) + " min"
+                        // 新闻的正文是打开后异步补的，分钟数按当前段数估，别再显示导语的 1 min
+                        text: (page.book.category || "") + "  ·  "
+                              + (page.book.category === "新闻"
+                                 ? Math.max(1, Math.round(paragraphModel.count / 4))
+                                 : (page.book.minutes || 3)) + " min"
                         color: Theme.faintText
                         font.pixelSize: Theme.fontXs
                     }

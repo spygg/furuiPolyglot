@@ -7,6 +7,7 @@
 #include <QList>
 #include <QObject>
 #include <QPair>
+#include <QSet>
 #include <QString>
 #include <QStringList>
 #include <QVariantList>
@@ -88,6 +89,9 @@ public:
     Q_INVOKABLE void downloadBook(const QString &gid, const QString &title,
                                   const QString &author);
     Q_INVOKABLE bool hasBook(const QString &id) const;
+    // 新闻类阅读只有 RSS 里的导语。打开后再按需抓一次详情页拿全文，
+    // 抓不到就继续用导语（不阻塞、不报错）。完成后发 readingBodyReady。
+    Q_INVOKABLE void fetchReadingBody(const QString &readingId);
     VariantListModel *bookResults() const { return m_bookResults; }
     bool downloadingBook() const { return !m_downloadingId.isEmpty(); }
     QString downloadingTitle() const { return m_downloadingTitle; }
@@ -103,6 +107,8 @@ signals:
     void downloadingBookChanged();
     // 在线书下载完成，参数是新条目 id；失败时为空串（原因见 lastError）
     void bookReady(const QString &id);
+    // 新闻详情页正文抽取完成（段落已替换成全文）
+    void readingBodyReady(const QString &readingId, const QVariantList &paragraphs);
 
 private:
     QVariantList readBundled(const QString &section) const;
@@ -128,7 +134,7 @@ private:
     void finishRssMerge(QVariantList fresh);
     void finishReadingMerge(QVariantList fresh, int generation);
     static QVariantList parseRss(const QByteArray &data, const QString &source, int limit);
-    static QVariantList parseUnArticleBody(const QByteArray &html);
+    static QVariantList parseArticleBody(const QByteArray &html);
     static QString stripHtml(QString text);
     static QStringList splitSentences(const QString &text);
     void setError(const QString &message);
@@ -162,6 +168,7 @@ private:
     QVariantList m_unReadings;
     QVariantList m_unReadingQueue;
     bool m_unReadingFetching = false;
+    QSet<QString> m_bodyFetches;      // 正在抓全文的新闻 id，防重复请求
     int m_readingGeneration = 0;
     QString m_language = QStringLiteral("fr");
     // 内置内容包只解析一次：启动时 articles/readings/videos/tv/radio 会分别

@@ -167,9 +167,10 @@ void ContentClient::setLanguage(const QString &code)
 }
 
 // ---------------------------------------------------------------------------
-// 每日阅读的在线补充：联合国新闻法语 RSS（ONU Info）。
-// 内置 A1 短文始终打底在前面；UN 条目抓详情页正文后作为「真实新闻」追加，
-// 中文对照交给 ReaderPage 逐段调 B站翻译，不在这里同步阻塞。
+// 每日阅读的在线补充：法语新闻 RSS（franceinfo 头条）。
+// 这类源只有「标题 + 一两句导语」，正文本身就在 RSS 里，所以 inline=true 的
+// 源不再抓详情页，直接把导语按句切段成阅读卡；中文对照交给 ReaderPage 逐段
+// 调 B站翻译，不在这里同步阻塞。
 // ---------------------------------------------------------------------------
 
 void ContentClient::refreshReadingRss()
@@ -193,19 +194,68 @@ void ContentClient::refreshReadingRss()
     for (const QVariant &feedVar : feeds) {
         const QVariantMap feed = feedVar.toMap();
         const QString url = feed.value(QStringLiteral("url")).toString();
-        const QString source = feed.value(QStringLiteral("source"), QStringLiteral("ONU Info")).toString();
+        const QString source = feed.value(QStringLiteral("source"), QStringLiteral("franceinfo")).toString();
         const int limit = feed.value(QStringLiteral("limit"), 8).toInt();
+        const bool inlineBody = feed.value(QStringLiteral("inline"), false).toBool();
         if (url.isEmpty())
             continue;
 
-    // 静默抓取：内置短文已经可见，在线内容到达后再刷新列表。
-    HttpClient::instance()->get(url, [this, source, limit, generation](const HttpClient::Reply &reply) {
+    // 静默抓取：本地书和在线书先显示，新闻到达后再刷新列表。
+    HttpClient::instance()->get(url, [this, source, limit, generation, inlineBody](const HttpClient::Reply &reply) {
         if (generation != m_readingGeneration || !reply.ok())
             return;
 
         const QVariantList candidates = parseRss(reply.body, source, limit);
-        // 详情页必须串行抓：HttpClient 是单网络线程，8 个并发 TLS（外加
-        // 每个详情页一次 302 重定向）会互相挤爆，全部超时（真机实测）。
+
+        if (inlineBody) {
+            // 导语即正文：每句一段，朗读/翻译都以句为单位，短句读起来也清爽。
+            QVariantList fresh;
+            for (const QVariant &candidate : candidates) {
+                const QVariantMap item = candidate.toMap();
+                QStringList lines = item.value(QStringLiteral("sentences")).toStringList();
+                if (lines.isEmpty())
+                    lines << item.value(QStringLiteral("summary")).toString();
+
+                QVariantList paragraphs;
+                for (const QString &line : lines) {
+                    const QString text = line.trimmed();
+                    if (text.size() < 12)
+                        continue;   // 半截句/纯符号不要
+                    QVariantMap para;
+                    para.insert(QStringLiteral("fr"), text);
+                    para.insert(QStringLiteral("zh"), QString());
+                    paragraphs.append(para);
+                }
+                if (paragraphs.isEmpty())
+                    continue;
+
+                QVariantMap reading;
+                reading.insert(QStringLiteral("id"),
+                               QStringLiteral("fi-") + item.value(QStringLiteral("id")).toString());
+                reading.insert(QStringLiteral("title"), item.value(QStringLiteral("title")).toString());
+                reading.insert(QStringLiteral("subtitle"), source);
+                reading.insert(QStringLiteral("summary"), item.value(QStringLiteral("summary")).toString());
+                reading.insert(QStringLiteral("level"), QString());   // 新闻不标 CEFR 等级
+                reading.insert(QStringLiteral("category"), QStringLiteral("新闻"));
+                reading.insert(QStringLiteral("minutes"), 1);
+                reading.insert(QStringLiteral("source"), source);
+                reading.insert(QStringLiteral("time"), item.value(QStringLiteral("time")).toString());
+                reading.insert(QStringLiteral("link"), item.value(QStringLiteral("link")).toString());
+                reading.insert(QStringLiteral("paragraphs"), paragraphs);
+                reading.insert(QStringLiteral("vocab"), QVariantList());
+                reading.insert(QStringLiteral("remote"), true);
+                fresh.append(reading);
+            }
+            if (!fresh.isEmpty()) {
+                qInfo() << "[readings]" << source << "实时新闻" << fresh.size() << "条";
+                m_unReadings = fresh;
+                finishReadingMerge(m_unReadings, generation);
+            }
+            return;
+        }
+
+        // 只有摘要、正文要另抓的源（历史遗留）：详情页必须串行抓，HttpClient
+        // 是单网络线程，8 个并发 TLS 会互相挤爆，全部超时（真机实测）。
         m_unReadingQueue = candidates;
         m_unReadingFetching = false;
         fetchNextUnArticle(generation);
@@ -237,7 +287,7 @@ void ContentClient::fetchNextUnArticle(int generation)
         }
 
         QVariantMap reading = item;
-        QVariantList paragraphs = reply.ok() ? parseUnArticleBody(reply.body) : QVariantList();
+        QVariantList paragraphs = reply.ok() ? parseArticleBody(reply.body) : QVariantList();
         if (paragraphs.isEmpty()) {
             // 详情页抓取失败时退回 RSS 摘要，至少保留一条可点开的短文。
             const QString summary = item.value(QStringLiteral("summary")).toString();
@@ -269,16 +319,30 @@ void ContentClient::finishReadingMerge(QVariantList fresh, int generation)
 {
     if (generation != m_readingGeneration)
         return;
-    QVariantList merged = m_bundledReadings;
+
+    // 实时新闻排在最前面（每天都不一样，进页面就该看到），书和导入的内容在后。
+    const bool newsFirst = !fresh.isEmpty()
+            && fresh.first().toMap().value(QStringLiteral("category")).toString()
+               == QStringLiteral("新闻");
+
+    QVariantList merged;
     QSet<QString> seen;
-    for (const QVariant &item : merged)
-        seen.insert(item.toMap().value(QStringLiteral("id")).toString());
-    for (const QVariant &item : fresh) {
-        const QString id = item.toMap().value(QStringLiteral("id")).toString();
-        if (id.isEmpty() || seen.contains(id))
-            continue;
-        seen.insert(id);
-        merged.append(item);
+    auto append = [&merged, &seen](const QVariantList &list) {
+        for (const QVariant &item : list) {
+            const QString id = item.toMap().value(QStringLiteral("id")).toString();
+            if (id.isEmpty() || seen.contains(id))
+                continue;
+            seen.insert(id);
+            merged.append(item);
+        }
+    };
+
+    if (newsFirst) {
+        append(fresh);
+        append(m_bundledReadings);
+    } else {
+        append(m_bundledReadings);
+        append(fresh);
     }
     m_readings->setItems(merged);
     emit loaded();
@@ -602,10 +666,10 @@ QVariantList ContentClient::parseRss(const QByteArray &data, const QString &sour
     return articles;
 }
 
-QVariantList ContentClient::parseUnArticleBody(const QByteArray &html)
+QVariantList ContentClient::parseArticleBody(const QByteArray &html)
 {
-    // ONU Info 详情页把正文放在 <article> 的一串 <p> 里。抽取每个段落、
-    // 去标签/实体，丢掉图注（以 © 开头或纯图片说明）与过短片段。
+    // 详情页把正文放在一串 <p> 里。抽取每个段落、去标签/实体，丢掉图注
+    // （以 © 开头或纯图片说明）、导航/订阅/登录之类的站点样板与过短片段。
     QVariantList paragraphs;
     static const QRegularExpression pRe(
         QStringLiteral("<p\\b[^>]*>(.*?)</p\\s*>"),
@@ -626,6 +690,18 @@ QVariantList ContentClient::parseUnArticleBody(const QByteArray &html)
             QRegularExpression::CaseInsensitiveOption);
         if (captionRe.match(clean).hasMatch())
             continue;
+        // 站点样板：franceinfo 的导航块、通知提示、登录/订阅文案、署名行。
+        // 页面里法语撇号有 ' 和 ’ 两种写法，正则里都认。
+        static const QRegularExpression boilerplateRe(
+            QStringLiteral("^(contenu principal|activez les notifications|"
+                           "vous pouvez changer d['’]avis|pour sauvegarder cet article|"
+                           "recevez l['’]essentiel|article rédigé par|publié le |"
+                           "temps de lecture|partager|ce sujet vous intéresse|"
+                           "sur le même sujet|à lire aussi|lire la suite|suivez-nous|"
+                           "newsletter|abonnez-vous|s['’]abonner|inscrivez-vous)"),
+            QRegularExpression::CaseInsensitiveOption);
+        if (boilerplateRe.match(clean).hasMatch())
+            continue;
 
         QVariantMap para;
         para.insert(QStringLiteral("fr"), clean);
@@ -633,6 +709,48 @@ QVariantList ContentClient::parseUnArticleBody(const QByteArray &html)
         paragraphs.append(para);
     }
     return paragraphs;
+}
+
+void ContentClient::fetchReadingBody(const QString &readingId)
+{
+    if (readingId.isEmpty() || m_bodyFetches.contains(readingId))
+        return;
+
+    for (const QVariant &value : m_unReadings) {
+        const QVariantMap item = value.toMap();
+        if (item.value(QStringLiteral("id")).toString() != readingId)
+            continue;
+        if (item.value(QStringLiteral("bodyFetched")).toBool())
+            return;   // 全文已抓过，别再抓
+        const QString link = item.value(QStringLiteral("link")).toString();
+        if (link.isEmpty())
+            return;
+
+        m_bodyFetches.insert(readingId);
+        HttpClient::instance()->get(link, [this, readingId](const HttpClient::Reply &reply) {
+            m_bodyFetches.remove(readingId);
+            if (!reply.ok())
+                return;   // 抓不到就继续用导语，不打扰用户
+            const QVariantList paragraphs = parseArticleBody(reply.body);
+            if (paragraphs.size() < 2)
+                return;   // 抽不出像样正文，保留 RSS 导语
+
+            for (int i = 0; i < m_unReadings.size(); ++i) {
+                QVariantMap row = m_unReadings.at(i).toMap();
+                if (row.value(QStringLiteral("id")).toString() != readingId)
+                    continue;
+                row.insert(QStringLiteral("paragraphs"), paragraphs);
+                row.insert(QStringLiteral("bodyFetched"), true);
+                row.insert(QStringLiteral("minutes"), qMax(1, paragraphs.size() / 4));
+                m_unReadings[i] = row;
+                break;
+            }
+            // 列表里的「N 段」跟着变
+            finishReadingMerge(m_unReadings, m_readingGeneration);
+            emit readingBodyReady(readingId, paragraphs);
+        }, 20000);
+        return;
+    }
 }
 
 void ContentClient::refreshRss(const QVariantMap &config)
