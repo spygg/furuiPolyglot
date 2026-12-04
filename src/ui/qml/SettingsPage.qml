@@ -22,6 +22,22 @@ Item {
         return isNaN(d.getTime()) ? iso : Qt.formatDateTime(d, "yyyy-MM-dd hh:mm")
     }
 
+    // 添加 RSS 源：只做最基本的形状检查，能不能连上交给阅读页去试
+    function addRss() {
+        var url = rssInput.text.trim()
+        if (url.length === 0)
+            return
+        if (url.indexOf("http") !== 0)
+            url = "https://" + url
+        if (url.indexOf(".") < 0) {
+            page.updateNotice = "这个地址不像 RSS 源"
+            return
+        }
+        Settings.addRssFeed(url)
+        rssInput.text = ""
+        page.updateNotice = "已添加：" + Settings.rssFeedLabelFor(url)
+    }
+
     Connections {
         target: Updater
 
@@ -310,6 +326,172 @@ Item {
                                     anchors.fill: parent
                                     onClicked: Settings.translationProvider = modelData.v
                                 }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // 阅读 RSS 源 ------------------------------------------------
+            Text {
+                text: "阅读 RSS 源"
+                color: Theme.accent
+                font.pixelSize: Theme.fontSm
+                font.bold: true
+            }
+
+            Rectangle {
+                width: parent.width
+                height: rssColumn.implicitHeight + Theme.spaceMd * 2
+                radius: Theme.radiusMd
+                color: Theme.card
+                border.width: 1
+                border.color: Theme.line
+
+                Column {
+                    id: rssColumn
+                    anchors.left: parent.left
+                    anchors.right: parent.right
+                    anchors.verticalCenter: parent.verticalCenter
+                    anchors.leftMargin: Theme.spaceMd
+                    anchors.rightMargin: Theme.spaceMd
+                    spacing: Theme.px(8)
+
+                    RowLayout {
+                        width: parent.width
+                        Text {
+                            Layout.fillWidth: true
+                            text: "自定义订阅源"
+                            color: Theme.text
+                            font.pixelSize: Theme.fontMd
+                        }
+                        Text {
+                            text: "恢复默认"
+                            color: Theme.accent
+                            font.pixelSize: Theme.fontXs
+                            MouseArea {
+                                anchors.fill: parent
+                                anchors.margins: -Theme.px(6)
+                                cursorShape: Qt.PointingHandCursor
+                                onClicked: Settings.resetRssFeeds()
+                            }
+                        }
+                    }
+
+                    Text {
+                        width: parent.width
+                        text: "加进来的源会出现在「阅读」页：先用标题和导语即时成文，"
+                              + "打开后再抓正文全文，逐段翻译、朗读。"
+                        color: Theme.faintText
+                        font.pixelSize: Theme.fontXs
+                        wrapMode: Text.WordWrap
+                    }
+
+                    Text {
+                        visible: Settings.rssFeeds.length === 0
+                        text: "还没有订阅源，添加一个试试（例如 https://www.france24.com/fr/culture/rss）"
+                        color: Theme.faintText
+                        font.pixelSize: Theme.fontXs
+                        wrapMode: Text.WordWrap
+                        width: parent.width
+                    }
+
+                    Repeater {
+                        model: Settings.rssFeeds
+                        delegate: RowLayout {
+                            width: parent.width
+                            spacing: Theme.spaceSm
+
+                            Column {
+                                Layout.fillWidth: true
+                                spacing: Theme.px(2)
+                                Text {
+                                    text: Settings.rssFeedLabelFor(modelData)
+                                    color: Theme.text
+                                    font.pixelSize: Theme.fontSm
+                                    elide: Text.ElideRight
+                                    width: parent.width
+                                }
+                                Text {
+                                    text: modelData
+                                    color: Theme.faintText
+                                    font.pixelSize: Theme.fontXs
+                                    elide: Text.ElideMiddle
+                                    width: parent.width
+                                }
+                            }
+
+                            Rectangle {
+                                Layout.preferredWidth: Theme.px(52)
+                                Layout.preferredHeight: Theme.px(28)
+                                radius: Theme.radiusSm
+                                color: Theme.cardAlt
+                                border.width: 1
+                                border.color: Theme.line
+                                Text {
+                                    anchors.centerIn: parent
+                                    text: "删除"
+                                    color: Theme.subText
+                                    font.pixelSize: Theme.fontXs
+                                }
+                                MouseArea {
+                                    anchors.fill: parent
+                                    cursorShape: Qt.PointingHandCursor
+                                    onClicked: Settings.removeRssFeed(modelData)
+                                }
+                            }
+                        }
+                    }
+
+                    RowLayout {
+                        width: parent.width
+                        spacing: Theme.spaceSm
+
+                        Rectangle {
+                            Layout.fillWidth: true
+                            Layout.preferredHeight: Theme.px(38)
+                            radius: Theme.radiusSm
+                            color: Theme.cardAlt
+                            border.width: 1
+                            border.color: rssInput.activeFocus ? Theme.accent : Theme.line
+                            TextInput {
+                                id: rssInput
+                                anchors.fill: parent
+                                anchors.leftMargin: Theme.spaceSm
+                                anchors.rightMargin: Theme.spaceSm
+                                verticalAlignment: TextInput.AlignVCenter
+                                color: Theme.text
+                                font.pixelSize: Theme.fontSm
+                                selectByMouse: true
+                                clip: true
+                                inputMethodHints: Qt.ImhUrlCharactersOnly | Qt.ImhNoAutoUppercase
+                                onAccepted: page.addRss()
+                                Text {
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    visible: rssInput.text.length === 0
+                                    text: "粘贴 RSS 地址，回车添加"
+                                    color: Theme.faintText
+                                    font.pixelSize: Theme.fontSm
+                                }
+                            }
+                        }
+
+                        Rectangle {
+                            Layout.preferredWidth: Theme.px(64)
+                            Layout.preferredHeight: Theme.px(38)
+                            radius: Theme.radiusSm
+                            color: Theme.accent
+                            Text {
+                                anchors.centerIn: parent
+                                text: "添加"
+                                color: "white"
+                                font.pixelSize: Theme.fontSm
+                                font.bold: true
+                            }
+                            MouseArea {
+                                anchors.fill: parent
+                                cursorShape: Qt.PointingHandCursor
+                                onClicked: page.addRss()
                             }
                         }
                     }

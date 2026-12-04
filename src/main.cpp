@@ -98,6 +98,8 @@ int main(int argc, char *argv[])
     // 先落定学习语言再加载：否则非法语用户启动时会先拉一轮法语 CGTN/RSS，
     // 接着 setLanguage 又整轮重来，白白多一次网络与解析。
     content.setLanguage(settings.learningLanguage());
+    // 设置页里的自定义 RSS 源要在首次 load() 之前注入，否则阅读页第一轮只有内置源。
+    content.setUserFeeds(settings.rssFeeds());
     content.load();
 
     Translator translator(&settings);
@@ -114,6 +116,9 @@ int main(int argc, char *argv[])
                      [&speech, &settings] { speech.setLanguage(settings.learningLanguage()); });
     QObject::connect(&settings, &AppSettings::learningLanguageChanged, &content,
                      [&content, &settings] { content.setLanguage(settings.learningLanguage()); });
+    // 设置里增删 RSS 源后立刻重拉阅读页新闻，不用重启。
+    QObject::connect(&settings, &AppSettings::rssFeedsChanged, &content,
+                     [&content, &settings] { content.setUserFeeds(settings.rssFeeds()); });
 
     // 在线升级：只读 GitHub 上的版本清单，不上报任何信息。延迟几秒再查，
     // 别跟首页数据抢同一波网络；查不到不弹窗，结论留在设置页。

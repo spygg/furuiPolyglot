@@ -92,6 +92,8 @@ public:
     // 新闻类阅读只有 RSS 里的导语。打开后再按需抓一次详情页拿全文，
     // 抓不到就继续用导语（不阻塞、不报错）。完成后发 readingBodyReady。
     Q_INVOKABLE void fetchReadingBody(const QString &readingId);
+    // 设置页里自定义的 RSS 源（一行一个 URL）。改动后立即重拉阅读页新闻。
+    void setUserFeeds(const QStringList &urls);
     VariantListModel *bookResults() const { return m_bookResults; }
     bool downloadingBook() const { return !m_downloadingId.isEmpty(); }
     QString downloadingTitle() const { return m_downloadingTitle; }
@@ -169,6 +171,7 @@ private:
     QVariantList m_unReadingQueue;
     bool m_unReadingFetching = false;
     QSet<QString> m_bodyFetches;      // 正在抓全文的新闻 id，防重复请求
+    QStringList m_userFeeds;          // 用户自定义 RSS 源
     int m_readingGeneration = 0;
     QString m_language = QStringLiteral("fr");
     // 内置内容包只解析一次：启动时 articles/readings/videos/tv/radio 会分别

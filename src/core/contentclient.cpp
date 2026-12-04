@@ -1,5 +1,7 @@
 #include "contentclient.h"
 
+#include "appsettings.h"
+
 #include "httpclient.h"
 
 #include <QFile>
@@ -186,10 +188,31 @@ void ContentClient::refreshReadingRss()
                                      .value(QStringLiteral("readings")).toMap();
     if (!readings.value(QStringLiteral("enabled"), false).toBool())
         return;
-    const QVariantList feeds = readings.value(QStringLiteral("feeds")).toList();
+    QVariantList feeds = readings.value(QStringLiteral("feeds")).toList();
+
+    // 设置页里自定义的 RSS 源排在内置源后面（同一 URL 不重复拉）。
+    for (const QString &userUrl : m_userFeeds) {
+        bool exists = false;
+        for (const QVariant &f : feeds) {
+            if (f.toMap().value(QStringLiteral("url")).toString() == userUrl) {
+                exists = true;
+                break;
+            }
+        }
+        if (exists)
+            continue;
+        QVariantMap extra;
+        extra.insert(QStringLiteral("url"), userUrl);
+        extra.insert(QStringLiteral("source"), AppSettings::rssFeedLabel(userUrl));
+        extra.insert(QStringLiteral("limit"), 6);
+        extra.insert(QStringLiteral("inline"), true);
+        feeds.append(extra);
+    }
+
     if (feeds.isEmpty())
         return;
     const int generation = ++m_readingGeneration;
+    m_unReadings.clear();   // 本轮从头累积，各源依次追加
 
     for (const QVariant &feedVar : feeds) {
         const QVariantMap feed = feedVar.toMap();
@@ -248,7 +271,16 @@ void ContentClient::refreshReadingRss()
             }
             if (!fresh.isEmpty()) {
                 qInfo() << "[readings]" << source << "实时新闻" << fresh.size() << "条";
-                m_unReadings = fresh;
+                QSet<QString> seen;
+                for (const QVariant &v : m_unReadings)
+                    seen.insert(v.toMap().value(QStringLiteral("id")).toString());
+                for (const QVariant &v : fresh) {
+                    const QString id = v.toMap().value(QStringLiteral("id")).toString();
+                    if (id.isEmpty() || seen.contains(id))
+                        continue;
+                    seen.insert(id);
+                    m_unReadings.append(v);
+                }
                 finishReadingMerge(m_unReadings, generation);
             }
             return;
@@ -709,6 +741,16 @@ QVariantList ContentClient::parseArticleBody(const QByteArray &html)
         paragraphs.append(para);
     }
     return paragraphs;
+}
+
+void ContentClient::setUserFeeds(const QStringList &urls)
+{
+    if (m_userFeeds == urls)
+        return;
+    m_userFeeds = urls;
+    // 已经启动且是法语：立刻重拉，设置里加一条马上就能在阅读页看到。
+    if (m_loaded && m_language == QStringLiteral("fr"))
+        refreshReadingRss();
 }
 
 void ContentClient::fetchReadingBody(const QString &readingId)

@@ -3,9 +3,14 @@
 #include "version.h"
 
 #include <QFile>
+#include <QHash>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QRegularExpression>
+#include <QUrl>
+
+static QStringList parseFeedListStatic(const QString &raw);
 
 AppSettings::AppSettings(QObject *parent)
     : QObject(parent),
@@ -60,6 +65,13 @@ AppSettings::AppSettings(QObject *parent)
     if (progressDoc.isObject())
         m_readingProgress = progressDoc.object().toVariantMap();
     m_lastReadingId = m_settings.value(QStringLiteral("read/lastId")).toString();
+
+    // RSS 源存成一行一个（QStringList 在 ini 里会写成 @Variant 一坨，肉眼难改）。
+    const QString feedsRaw = m_settings.value(QStringLiteral("read/rssFeeds")).toString();
+    if (feedsRaw.trimmed().isEmpty())
+        m_rssFeeds = defaultRssFeeds();
+    else
+        m_rssFeeds = parseFeedListStatic(feedsRaw);
 }
 
 QVariant AppSettings::value(const QString &key, const QVariant &fallback) const
@@ -347,4 +359,107 @@ void AppSettings::setLastReadingId(const QString &id)
     m_lastReadingId = id;
     m_settings.setValue(QStringLiteral("read/lastId"), id);
     emit lastReadingIdChanged();
+}
+
+static QStringList parseFeedListStatic(const QString &raw)
+{
+    QStringList out;
+    const QStringList lines = raw.split(QRegularExpression(QStringLiteral("[\\r\\n]+")),
+                                        Qt::SkipEmptyParts);
+    for (QString line : lines) {
+        line = line.trimmed();
+        if (line.isEmpty() || !line.startsWith(QStringLiteral("http")))
+            continue;
+        if (!out.contains(line))
+            out.append(line);
+    }
+    return out;
+}
+
+QStringList AppSettings::defaultRssFeeds()
+{
+    // 三条 france24 法语源：全站 / 文化（题材更轻）/ 法国国内。
+    return { QStringLiteral("https://www.france24.com/fr/rss"),
+             QStringLiteral("https://www.france24.com/fr/culture/rss"),
+             QStringLiteral("https://www.france24.com/fr/france/rss") };
+}
+
+QString AppSettings::rssFeedLabel(const QString &url)
+{
+    const QUrl u(url);
+    const QString host = u.host().remove(QStringLiteral("www."));
+    if (host.isEmpty())
+        return url;
+
+    QString label;
+    if (host.endsWith(QStringLiteral("france24.com")))
+        label = QStringLiteral("France 24");
+    else if (host.endsWith(QStringLiteral("franceinfo.fr")))
+        label = QStringLiteral("franceinfo");
+    else if (host.contains(QStringLiteral("un.org")))
+        label = QStringLiteral("ONU Info");
+    else
+        label = host;
+
+    // france24 的栏目用路径区分：/fr/culture/rss → 「France 24 · 文化」
+    static const QHash<QString, QString> named = {
+        { QStringLiteral("culture"), QStringLiteral("文化") },
+        { QStringLiteral("france"), QStringLiteral("法国") },
+        { QStringLiteral("economie"), QStringLiteral("经济") },
+        { QStringLiteral("sport"), QStringLiteral("体育") },
+        { QStringLiteral("sciences"), QStringLiteral("科技") },
+        { QStringLiteral("monde"), QStringLiteral("国际") },
+    };
+    const QStringList parts = u.path().split(QLatin1Char('/'), Qt::SkipEmptyParts);
+    if (parts.size() >= 2 && parts.first() == QStringLiteral("fr")) {
+        const QString seg = parts.at(1);
+        if (seg != QStringLiteral("rss")) {
+            label += QStringLiteral(" · ")
+                   + named.value(seg, seg);
+        }
+    }
+    return label;
+}
+
+void AppSettings::setRssFeeds(const QStringList &feeds)
+{
+    QStringList clean;
+    for (const QString &raw : feeds) {
+        const QString url = raw.trimmed();
+        if (!url.startsWith(QStringLiteral("http")) || clean.contains(url))
+            continue;
+        clean.append(url);
+    }
+    if (clean == m_rssFeeds)
+        return;
+    m_rssFeeds = clean;
+    m_settings.setValue(QStringLiteral("read/rssFeeds"), clean.join(QLatin1Char('\n')));
+    emit rssFeedsChanged();
+}
+
+void AppSettings::addRssFeed(const QString &url)
+{
+    QString clean = url.trimmed();
+    if (clean.isEmpty())
+        return;
+    if (!clean.startsWith(QStringLiteral("http")))
+        clean.prepend(QStringLiteral("https://"));
+    QStringList feeds = m_rssFeeds;
+    if (feeds.contains(clean))
+        return;
+    feeds.append(clean);
+    setRssFeeds(feeds);
+}
+
+void AppSettings::removeRssFeed(const QString &url)
+{
+    QStringList feeds = m_rssFeeds;
+    if (!feeds.removeOne(url))
+        return;
+    setRssFeeds(feeds);
+}
+
+void AppSettings::resetRssFeeds()
+{
+    setRssFeeds(defaultRssFeeds());
 }

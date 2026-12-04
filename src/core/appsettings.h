@@ -96,6 +96,19 @@ public:
     QString lastReadingId() const { return m_lastReadingId; }
     void setLastReadingId(const QString &id);
 
+    // 自定义 RSS 源：设置里可增删，全部喂给阅读页当实时新闻（标题 + 导语，
+    // 打开后再抓全文）。默认给三条 france24 法语源，删空了也不影响内置源。
+    QStringList rssFeeds() const { return m_rssFeeds; }
+    void setRssFeeds(const QStringList &feeds);
+    Q_INVOKABLE void addRssFeed(const QString &url);
+    Q_INVOKABLE void removeRssFeed(const QString &url);
+    Q_INVOKABLE void resetRssFeeds();
+    static QStringList defaultRssFeeds();
+    // 从 URL 猜一个像样的来源名（France 24 · 文化、franceinfo …），列表里好认。
+    static QString rssFeedLabel(const QString &url);
+    // QML 侧的包装：静态方法不能直接 Q_INVOKABLE，实例方法转一下。
+    Q_INVOKABLE QString rssFeedLabelFor(const QString &url) const { return rssFeedLabel(url); }
+
 signals:
     void themeModeChanged();
     void fontScaleChanged();
@@ -112,6 +125,7 @@ signals:
     void youdaoCredentialsChanged();
     void readingProgressChanged();
     void lastReadingIdChanged();
+    void rssFeedsChanged();
 
 private:
     QSettings m_settings;
@@ -130,6 +144,7 @@ private:
     QString m_youdaoSecret;
     QVariantMap m_readingProgress;
     QString m_lastReadingId;
+    QStringList m_rssFeeds;
     QString m_language = QStringLiteral("fr");
 
     // 生词按语种分键存放：法语沿用旧的 learn/vocabulary（老用户数据不丢），
@@ -154,4 +169,5 @@ public:
     Q_PROPERTY(QString youdaoAppKey READ youdaoAppKey WRITE setYoudaoAppKey NOTIFY youdaoCredentialsChanged)
     Q_PROPERTY(QString youdaoAppSecret READ youdaoAppSecret WRITE setYoudaoAppSecret NOTIFY youdaoCredentialsChanged)
     Q_PROPERTY(QString lastReadingId READ lastReadingId WRITE setLastReadingId NOTIFY lastReadingIdChanged)
+    Q_PROPERTY(QStringList rssFeeds READ rssFeeds NOTIFY rssFeedsChanged)
 };
