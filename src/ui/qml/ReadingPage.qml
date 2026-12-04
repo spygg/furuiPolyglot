@@ -270,72 +270,32 @@ Item {
                 }
             }
 
-            // 导入本地名著：txt/md 按空行切段、识别 CHAPITRE 章节，
-            // 读的时候逐段补译文、可朗读，和内置短文完全同一套阅读器。
-            Rectangle {
+            // 在线书库搜索 + 本地导入放在同一行：左搜索、右导入。
+            // 书库不可用时（非法语）搜索框自动让位，导入按钮铺满整行。
+            Row {
+                id: booksBar
                 anchors.left: parent.left
                 anchors.right: parent.right
                 anchors.margins: Theme.spaceMd
-                height: Theme.px(52)
-                radius: Theme.radiusMd
-                color: importHover.containsMouse ? Theme.cardAlt : Theme.card
-                border.width: 1
-                border.color: Theme.line
-
-                Row {
-                    anchors.centerIn: parent
-                    spacing: Theme.px(8)
-                    Text {
-                        anchors.verticalCenter: parent.verticalCenter
-                        text: "＋"
-                        color: Theme.accent
-                        font.pixelSize: Theme.px(18)
-                        font.bold: true
-                    }
-                    Text {
-                        anchors.verticalCenter: parent.verticalCenter
-                        text: "导入名著（txt / md）"
-                        color: Theme.text
-                        font.pixelSize: Theme.fontSm
-                        font.bold: true
-                    }
-                    Text {
-                        anchors.verticalCenter: parent.verticalCenter
-                        text: "· 按段落阅读"
-                        color: Theme.faintText
-                        font.pixelSize: Theme.fontXs
-                    }
-                }
-
-                MouseArea {
-                    id: importHover
-                    anchors.fill: parent
-                    hoverEnabled: true
-                    cursorShape: Qt.PointingHandCursor
-                    onClicked: page.beginImport()
-                }
-            }
-
-            // 在线书库：随包 Gutenberg 目录（约 2.9 万条，离线即时搜索），
-            // 点「下载」后从镜像取正文，走和本地导入同一条解析管线。
-            Column {
-                id: library
-                visible: page.bookLibraryAvailable
-                anchors.left: parent.left
-                anchors.right: parent.right
-                anchors.margins: Theme.spaceMd
+                // 高度比胶囊多出一点：这一行整体上抬，和下方的结果/新闻拉开距离
+                // （header 结束后紧跟 ListView 第一条，中间没有额外间距）
+                height: Theme.px(48) + Theme.spaceMd
                 spacing: Theme.spaceSm
 
+                // 在线书库：随包 Gutenberg 目录（约 2.9 万条，离线即时搜索），
+                // 点「下载」后从镜像取正文，走和本地导入同一条解析管线。
                 Item {
-                    width: parent.width
-                    height: Theme.px(42)
+                    id: searchSlot
+                    visible: page.bookLibraryAvailable
+                    width: booksBar.width - importBtn.width - booksBar.spacing
+                    height: Theme.px(48)
 
                     Rectangle {
                         anchors.left: parent.left
                         anchors.right: parent.right
-                        anchors.rightMargin: Theme.px(62)
+                        anchors.rightMargin: Theme.px(56)
                         height: parent.height
-                        radius: Theme.px(21)
+                        radius: height / 2
                         color: Theme.cardAlt
                         border.width: 1
                         border.color: bookQuery.activeFocus ? Theme.accent : "transparent"
@@ -356,12 +316,12 @@ Item {
                             anchors.left: parent.left
                             anchors.leftMargin: Theme.px(36)
                             anchors.right: parent.right
-                            anchors.rightMargin: Theme.px(10)
+                            anchors.rightMargin: Theme.px(8)
                             anchors.verticalCenter: parent.verticalCenter
                             placeholderText: "在线书库 · 书名或作者"
                             placeholderTextColor: Theme.faintText
                             color: Theme.text
-                            font.pixelSize: Theme.fontMd
+                            font.pixelSize: Theme.fontSm
                             selectByMouse: true
                             background: Item {}
                             text: page.bookQuery
@@ -399,6 +359,57 @@ Item {
                         }
                     }
                 }
+
+                // 导入本地名著：txt/md 按空行切段、识别 CHAPITRE 章节，
+                // 读的时候逐段补译文、可朗读，和内置短文完全同一套阅读器。
+                Rectangle {
+                    id: importBtn
+                    width: page.bookLibraryAvailable ? importLabel.implicitWidth + Theme.px(28)
+                                                     : booksBar.width
+                    height: Theme.px(48)
+                    radius: height / 2
+                    color: importHover.containsMouse ? Theme.cardAlt : Theme.card
+                    border.width: 1
+                    border.color: Theme.line
+
+                    Row {
+                        id: importLabel
+                        anchors.centerIn: parent
+                        spacing: Theme.px(5)
+                        Text {
+                            anchors.verticalCenter: parent.verticalCenter
+                            text: "＋"
+                            color: Theme.accent
+                            font.pixelSize: Theme.px(16)
+                            font.bold: true
+                        }
+                        Text {
+                            anchors.verticalCenter: parent.verticalCenter
+                            text: "导入"
+                            color: Theme.text
+                            font.pixelSize: Theme.fontSm
+                            font.bold: true
+                        }
+                    }
+
+                    MouseArea {
+                        id: importHover
+                        anchors.fill: parent
+                        hoverEnabled: true
+                        cursorShape: Qt.PointingHandCursor
+                        onClicked: page.beginImport()
+                    }
+                }
+            }
+
+            // 在线书库的结果区（搜索框已上移到与「导入」同一行）
+            Column {
+                id: library
+                visible: page.bookLibraryAvailable
+                anchors.left: parent.left
+                anchors.right: parent.right
+                anchors.margins: Theme.spaceMd
+                spacing: Theme.spaceSm
 
                 Timer {
                     id: bookTimer
