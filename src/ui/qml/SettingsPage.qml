@@ -12,6 +12,16 @@ Item {
     property bool changelogExpanded: false
     // 安装/复制目录这类结果提示，显示在更新卡片底部，不用弹窗打断
     property string updateNotice: ""
+    // 调试日志预览：展开时才刷新，避免每来一条日志就重排整个设置页。
+    property bool logExpanded: false
+    property string logText: ""
+    function refreshLog() {
+        logText = (typeof Log !== "undefined") ? Log.recentText(200) : ""
+    }
+    onLogExpandedChanged: {
+        if (logExpanded)
+            refreshLog()
+    }
     // 发音引擎：auto / local / edge（与 Speech.ttsEngine 同源，本地缓存驱动 UI 高亮）
     property string ttsEngine: Settings.value("tts/engine", "auto")
 
@@ -332,6 +342,120 @@ Item {
                 }
             }
 
+            // 有道智云密钥（可选）。只有在线翻译选「有道」时才显示：
+            // 填了走官方 v3 接口，整句翻译质量与速度最好；留空则自动降级。
+            Rectangle {
+                width: parent.width
+                height: youdaoColumn.implicitHeight + Theme.spaceMd * 2
+                visible: Settings.translationProvider === 3
+                radius: Theme.radiusMd
+                color: Theme.card
+                border.width: 1
+                border.color: Theme.line
+
+                Column {
+                    id: youdaoColumn
+                    anchors.left: parent.left
+                    anchors.right: parent.right
+                    anchors.verticalCenter: parent.verticalCenter
+                    anchors.margins: Theme.spaceMd
+                    anchors.leftMargin: Theme.spaceMd
+                    anchors.rightMargin: Theme.spaceMd
+                    spacing: Theme.px(8)
+
+                    RowLayout {
+                        width: parent.width
+                        Text {
+                            Layout.fillWidth: true
+                            text: "有道智云密钥"
+                            color: Theme.text
+                            font.pixelSize: Theme.fontMd
+                        }
+                        Rectangle {
+                            Layout.preferredWidth: Theme.px(84)
+                            Layout.preferredHeight: Theme.px(22)
+                            radius: Theme.px(11)
+                            readonly property bool ready: Settings.youdaoAppKey.length > 0
+                                                         && Settings.youdaoAppSecret.length > 0
+                            color: ready ? Theme.accentSoft : Theme.cardAlt
+                            Text {
+                                anchors.centerIn: parent
+                                text: parent.ready ? "已配置" : "未配置"
+                                color: parent.ready ? Theme.accent : Theme.faintText
+                                font.pixelSize: Theme.fontXs
+                            }
+                        }
+                    }
+
+                    Text {
+                        width: parent.width
+                        text: "在 openapi.youdao.com 申请「文本翻译」应用，粘贴 appKey / appSecret。留空则自动降级为有道词典 + MyMemory。"
+                        color: Theme.faintText
+                        font.pixelSize: Theme.fontXs
+                        wrapMode: Text.WordWrap
+                    }
+
+                    Rectangle {
+                        width: parent.width
+                        height: Theme.px(38)
+                        radius: Theme.radiusSm
+                        color: Theme.cardAlt
+                        border.width: 1
+                        border.color: keyInput.activeFocus ? Theme.accent : Theme.line
+                        TextInput {
+                            id: keyInput
+                            anchors.fill: parent
+                            anchors.leftMargin: Theme.spaceSm
+                            anchors.rightMargin: Theme.spaceSm
+                            verticalAlignment: TextInput.AlignVCenter
+                            color: Theme.text
+                            font.pixelSize: Theme.fontSm
+                            selectByMouse: true
+                            clip: true
+                            text: Settings.youdaoAppKey
+                            onEditingFinished: Settings.youdaoAppKey = text.trim()
+                            Text {
+                                anchors.verticalCenter: parent.verticalCenter
+                                visible: keyInput.text.length === 0
+                                text: "appKey"
+                                color: Theme.faintText
+                                font.pixelSize: Theme.fontSm
+                            }
+                        }
+                    }
+
+                    Rectangle {
+                        width: parent.width
+                        height: Theme.px(38)
+                        radius: Theme.radiusSm
+                        color: Theme.cardAlt
+                        border.width: 1
+                        border.color: secretInput.activeFocus ? Theme.accent : Theme.line
+                        TextInput {
+                            id: secretInput
+                            anchors.fill: parent
+                            anchors.leftMargin: Theme.spaceSm
+                            anchors.rightMargin: Theme.spaceSm
+                            verticalAlignment: TextInput.AlignVCenter
+                            color: Theme.text
+                            font.pixelSize: Theme.fontSm
+                            selectByMouse: true
+                            clip: true
+                            echoMode: TextInput.Password
+                            text: Settings.youdaoAppSecret
+                            onEditingFinished: Settings.youdaoAppSecret = text.trim()
+                            Text {
+                                anchors.verticalCenter: parent.verticalCenter
+                                visible: secretInput.text.length === 0
+                                text: "appSecret"
+                                color: Theme.faintText
+                                font.pixelSize: Theme.fontSm
+                            }
+                        }
+                    }
+                }
+            }
+
             // 阅读 RSS 源 ------------------------------------------------
             Text {
                 text: "阅读 RSS 源"
@@ -492,118 +616,6 @@ Item {
                                 anchors.fill: parent
                                 cursorShape: Qt.PointingHandCursor
                                 onClicked: page.addRss()
-                            }
-                        }
-                    }
-                }
-            }
-
-            // 有道智云密钥（可选）。填了就走官方 v3 接口，整句翻译质量与速度都最好。
-            Rectangle {
-                width: parent.width
-                height: youdaoColumn.implicitHeight + Theme.spaceMd * 2
-                radius: Theme.radiusMd
-                color: Theme.card
-                border.width: 1
-                border.color: Theme.line
-
-                Column {
-                    id: youdaoColumn
-                    anchors.left: parent.left
-                    anchors.right: parent.right
-                    anchors.verticalCenter: parent.verticalCenter
-                    anchors.margins: Theme.spaceMd
-                    anchors.leftMargin: Theme.spaceMd
-                    anchors.rightMargin: Theme.spaceMd
-                    spacing: Theme.px(8)
-
-                    RowLayout {
-                        width: parent.width
-                        Text {
-                            Layout.fillWidth: true
-                            text: "有道智云密钥"
-                            color: Theme.text
-                            font.pixelSize: Theme.fontMd
-                        }
-                        Rectangle {
-                            Layout.preferredWidth: Theme.px(84)
-                            Layout.preferredHeight: Theme.px(22)
-                            radius: Theme.px(11)
-                            readonly property bool ready: Settings.youdaoAppKey.length > 0
-                                                         && Settings.youdaoAppSecret.length > 0
-                            color: ready ? Theme.accentSoft : Theme.cardAlt
-                            Text {
-                                anchors.centerIn: parent
-                                text: parent.ready ? "已配置" : "未配置"
-                                color: parent.ready ? Theme.accent : Theme.faintText
-                                font.pixelSize: Theme.fontXs
-                            }
-                        }
-                    }
-
-                    Text {
-                        width: parent.width
-                        text: "在 openapi.youdao.com 申请「文本翻译」应用，粘贴 appKey / appSecret。留空则自动降级为有道词典 + MyMemory。"
-                        color: Theme.faintText
-                        font.pixelSize: Theme.fontXs
-                        wrapMode: Text.WordWrap
-                    }
-
-                    Rectangle {
-                        width: parent.width
-                        height: Theme.px(38)
-                        radius: Theme.radiusSm
-                        color: Theme.cardAlt
-                        border.width: 1
-                        border.color: keyInput.activeFocus ? Theme.accent : Theme.line
-                        TextInput {
-                            id: keyInput
-                            anchors.fill: parent
-                            anchors.leftMargin: Theme.spaceSm
-                            anchors.rightMargin: Theme.spaceSm
-                            verticalAlignment: TextInput.AlignVCenter
-                            color: Theme.text
-                            font.pixelSize: Theme.fontSm
-                            selectByMouse: true
-                            clip: true
-                            text: Settings.youdaoAppKey
-                            onEditingFinished: Settings.youdaoAppKey = text.trim()
-                            Text {
-                                anchors.verticalCenter: parent.verticalCenter
-                                visible: keyInput.text.length === 0
-                                text: "appKey"
-                                color: Theme.faintText
-                                font.pixelSize: Theme.fontSm
-                            }
-                        }
-                    }
-
-                    Rectangle {
-                        width: parent.width
-                        height: Theme.px(38)
-                        radius: Theme.radiusSm
-                        color: Theme.cardAlt
-                        border.width: 1
-                        border.color: secretInput.activeFocus ? Theme.accent : Theme.line
-                        TextInput {
-                            id: secretInput
-                            anchors.fill: parent
-                            anchors.leftMargin: Theme.spaceSm
-                            anchors.rightMargin: Theme.spaceSm
-                            verticalAlignment: TextInput.AlignVCenter
-                            color: Theme.text
-                            font.pixelSize: Theme.fontSm
-                            selectByMouse: true
-                            clip: true
-                            echoMode: TextInput.Password
-                            text: Settings.youdaoAppSecret
-                            onEditingFinished: Settings.youdaoAppSecret = text.trim()
-                            Text {
-                                anchors.verticalCenter: parent.verticalCenter
-                                visible: secretInput.text.length === 0
-                                text: "appSecret"
-                                color: Theme.faintText
-                                font.pixelSize: Theme.fontSm
                             }
                         }
                     }
@@ -811,6 +823,141 @@ Item {
                         color: Theme.faintText
                         font.pixelSize: Theme.fontXs
                     }
+                }
+            }
+
+            // Debug -------------------------------------------------------
+            Text {
+                text: "调试"
+                color: Theme.accent
+                font.pixelSize: Theme.fontSm
+                font.bold: true
+            }
+
+            ToggleRow {
+                width: parent.width
+                label: "写入日志文件"
+                checked: Settings.logToFile
+                onToggled: Settings.logToFile = checked
+            }
+
+            Text {
+                width: parent.width
+                text: Settings.logToFile
+                      ? "完整调试日志（含播放/网络/音频焦点）写入："
+                        + (typeof Log !== "undefined" && Log.filePath ? Log.filePath() : "应用数据目录/furui.log")
+                        + "。单文件上限 8 MB，超限只保留最近一段。"
+                      : "已关闭详细调试日志；播放错误、异常等警告仍会记录，方便反馈问题时排查。"
+                color: Theme.faintText
+                font.pixelSize: Theme.fontXs
+                lineHeight: 1.4
+                wrapMode: Text.WrapAnywhere
+            }
+
+            // 最近日志预览：不用连电脑也能在手机上看到刚才发生了什么。
+            Rectangle {
+                width: parent.width
+                height: Theme.px(46)
+                radius: Theme.radiusMd
+                color: Theme.card
+                border.width: 1
+                border.color: Theme.line
+
+                Row {
+                    anchors.fill: parent
+                    anchors.leftMargin: Theme.spaceMd
+                    anchors.rightMargin: Theme.spaceMd
+                    spacing: Theme.px(10)
+
+                    Text {
+                        anchors.verticalCenter: parent.verticalCenter
+                        width: parent.width - clearLog.width - Theme.px(70)
+                        text: page.logExpanded ? "最近日志（点右侧收起）" : "查看最近日志"
+                        color: Theme.text
+                        font.pixelSize: Theme.fontSm
+                        elide: Text.ElideRight
+                    }
+
+                    Text {
+                        id: clearLog
+                        anchors.verticalCenter: parent.verticalCenter
+                        visible: page.logExpanded
+                        text: "清空"
+                        color: Theme.accent
+                        font.pixelSize: Theme.fontXs
+                        MouseArea {
+                            anchors.fill: parent
+                            anchors.margins: -Theme.px(8)
+                            onClicked: {
+                                if (typeof Log !== "undefined")
+                                    Log.clear()
+                                page.logExpanded = false
+                            }
+                        }
+                    }
+
+                    Text {
+                        anchors.verticalCenter: parent.verticalCenter
+                        width: Theme.px(48)
+                        horizontalAlignment: Text.AlignRight
+                        text: page.logExpanded ? "收起" : "展开"
+                        color: Theme.accent
+                        font.pixelSize: Theme.fontXs
+                        MouseArea {
+                            anchors.fill: parent
+                            anchors.margins: -Theme.px(8)
+                            onClicked: page.logExpanded = !page.logExpanded
+                        }
+                    }
+                }
+
+                MouseArea {
+                    anchors.fill: parent
+                    // 只有左半边（标题区域）响应整行点击，右侧「清空/展开」用各自热区
+                    width: parent.width - Theme.px(150)
+                    onClicked: page.logExpanded = !page.logExpanded
+                }
+            }
+
+            Rectangle {
+                width: parent.width
+                height: page.logExpanded ? Theme.px(210) : 0
+                visible: page.logExpanded
+                radius: Theme.radiusMd
+                color: Theme.cardAlt
+                border.width: 1
+                border.color: Theme.line
+                clip: true
+
+                Flickable {
+                    anchors.fill: parent
+                    anchors.margins: Theme.px(10)
+                    clip: true
+                    contentWidth: width
+                    contentHeight: logEdit.contentHeight
+                    boundsBehavior: Flickable.StopAtBounds
+
+                    TextEdit {
+                        id: logEdit
+                        width: parent.width
+                        readOnly: true
+                        selectByMouse: true
+                        text: page.logText
+                        color: Theme.subText
+                        font.pixelSize: Theme.fontXs
+                        font.family: "monospace"
+                        wrapMode: TextEdit.WrapAnywhere
+                    }
+
+                    ScrollBar.vertical: ScrollBar { }
+                }
+            }
+
+            Connections {
+                target: typeof Log !== "undefined" ? Log : null
+                function onLogAppended() {
+                    if (page.logExpanded)
+                        page.refreshLog()
                 }
             }
 

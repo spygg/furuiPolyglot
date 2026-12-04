@@ -10,6 +10,12 @@
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
+    <!-- Playback foreground service: keeps live TV/radio alive when the screen
+         is off and lets ColorOS treat us as an active media app. Android 14
+         (targetSdk 34) requires the typed FOREGROUND_SERVICE_MEDIA_PLAYBACK. -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <!-- 在线升级：拉起系统安装器装更新 APK（Android 8+ 需声明并在设置里授权）。 -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
     <!-- Android 11+ 包可见性：安装器是外部组件，不声明 queries 拉不起 ActivityInstaller。 -->
@@ -74,6 +80,13 @@
              authority 用 ${applicationId}.qtprovider —— Qt 自动打包 androidx 依赖时
              可能已注入同名 provider（androidx.core.content.FileProvider），重复注册
              会合并失败，故复用同一 authority 但指向独立配置文件。 -->
+        <!-- 播放前台服务 + MediaSession：锁屏/后台继续播放，通知栏与锁屏
+             提供播放/暂停/停止；前台服务同时避免 ColorOS 冻结后台进程。 -->
+        <service
+            android:name="com.polyglot.PlaybackService"
+            android:exported="false"
+            android:foregroundServiceType="mediaPlayback" />
+
         <provider
             android:name="androidx.core.content.FileProvider"
             android:authorities="${applicationId}.qtprovider"

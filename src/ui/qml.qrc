@@ -17,6 +17,7 @@
         <file alias="ArticlePage.qml">qml/ArticlePage.qml</file>
         <file alias="TvPage.qml">qml/TvPage.qml</file>
         <file alias="RadioPage.qml">qml/RadioPage.qml</file>
+        <file alias="PodcastPage.qml">qml/PodcastPage.qml</file>
         <file alias="RadioNowPlaying.qml">qml/RadioNowPlaying.qml</file>
         <file alias="VideoPage.qml">qml/VideoPage.qml</file>
         <file alias="SettingsPage.qml">qml/SettingsPage.qml</file>

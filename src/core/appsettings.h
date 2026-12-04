@@ -34,6 +34,11 @@ public:
     bool backgroundPlay() const { return m_backgroundPlay; }
     void setBackgroundPlay(bool on);
 
+    // 调试日志：开启后 qDebug/qInfo 也写入 furui.log；关闭时仅保留
+    // 警告/错误/异常（见 Logger）。默认开启，方便在真机上复现播放/网络问题。
+    bool logToFile() const { return m_logToFile; }
+    void setLogToFile(bool on);
+
     bool showPhonetic() const { return m_showPhonetic; }
     void setShowPhonetic(bool on);
 
@@ -115,6 +120,7 @@ signals:
     void translationProviderChanged();
     void autoTranslateSentencesChanged();
     void backgroundPlayChanged();
+    void logToFileChanged();
     void showPhoneticChanged();
     void volumeChanged();
     void lastTabChanged();
@@ -134,6 +140,7 @@ private:
     int m_translationProvider = 0;
     bool m_autoTranslate = false;
     bool m_backgroundPlay = true;
+    bool m_logToFile = true;
     bool m_showPhonetic = true;
     qreal m_volume = 0.8;
     QString m_lastTab = QStringLiteral("home");
@@ -160,6 +167,7 @@ public:
     Q_PROPERTY(int translationProvider READ translationProvider WRITE setTranslationProvider NOTIFY translationProviderChanged)
     Q_PROPERTY(bool autoTranslateSentences READ autoTranslateSentences WRITE setAutoTranslateSentences NOTIFY autoTranslateSentencesChanged)
     Q_PROPERTY(bool backgroundPlay READ backgroundPlay WRITE setBackgroundPlay NOTIFY backgroundPlayChanged)
+    Q_PROPERTY(bool logToFile READ logToFile WRITE setLogToFile NOTIFY logToFileChanged)
     Q_PROPERTY(bool showPhonetic READ showPhonetic WRITE setShowPhonetic NOTIFY showPhoneticChanged)
     Q_PROPERTY(qreal volume READ volume WRITE setVolume NOTIFY volumeChanged)
     Q_PROPERTY(QString lastTab READ lastTab WRITE setLastTab NOTIFY lastTabChanged)

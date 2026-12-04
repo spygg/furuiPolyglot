@@ -66,6 +66,62 @@ ApplicationWindow {
     // 被其它应用抢焦点时我们暂停；短暂丢失（来电/导航）恢复后自动续播。
     property bool resumeAfterFocus: false
 
+    // 播放看门狗（排障用）：直播流停住时 QMediaPlayer 往往不报 error，
+    // 只是 position 不再前进 / 视频不再出帧。每 5 秒采样一次，连续两次
+    // 没进度就写一条警告日志，方便用户把 furui.log 发回来定位。
+    property int mediaStallTicks: 0
+    property int videoFramesSinceCheck: 0
+    property bool videoFrameSeen: false
+    property int videoStallTicks: 0
+    property bool mediaStallLogged: false
+    property bool videoStallLogged: false
+    // 本轮卡顿开始的时刻（0 表示当前没卡）。用来算“停顿了几秒”，
+    // 几秒的短卡也记下来，才能判断是不是缓冲不足。
+    property double mediaStallStartMs: 0
+    // 缓冲（buffering/stalled）开始时刻：<5 秒的短卡看门狗抓不到，
+    // 但媒体状态会切到 buffering，单独记一条持续时长。
+    property double mediaBufferingStartMs: 0
+
+    function mediaStateName(s) {
+        if (s === MediaPlayer.PlayingState) return "playing"
+        if (s === MediaPlayer.PausedState) return "paused"
+        if (s === MediaPlayer.StoppedState) return "stopped"
+        return "unknown(" + s + ")"
+    }
+
+    function mediaStatusName(s) {
+        if (s === MediaPlayer.NoMedia) return "noMedia"
+        if (s === MediaPlayer.LoadingMedia) return "loading"
+        if (s === MediaPlayer.LoadedMedia) return "loaded"
+        if (s === MediaPlayer.StalledMedia) return "stalled"
+        if (s === MediaPlayer.BufferingMedia) return "buffering"
+        if (s === MediaPlayer.BufferedMedia) return "buffered"
+        if (s === MediaPlayer.EndOfMedia) return "endOfMedia"
+        if (s === MediaPlayer.InvalidMedia) return "invalid"
+        return "status(" + s + ")"
+    }
+
+    function mediaBufferText() {
+        return player.bufferProgress !== undefined ? player.bufferProgress.toFixed(2) : "?"
+    }
+
+    // 通知栏 / 锁屏 / 托盘上的类型文案。播客是点播音频，不能沿用「直播」。
+    function mediaKindLabel(kind) {
+        if (kind === "radio") return "广播直播"
+        if (kind === "podcast") return "播客"
+        return "电视直播"
+    }
+
+    function logMedia(tag) {
+        console.log("[media] " + tag
+                    + " state=" + win.mediaStateName(player.playbackState)
+                    + " status=" + win.mediaStatusName(player.mediaStatus)
+                    + " pos=" + player.position
+                    + " buf=" + win.mediaBufferText()
+                    + " kind=" + win.mediaKind
+                    + " url=" + win.mediaUrl)
+    }
+
     onCurrentTabChanged: {
         Settings.lastTab = currentTab
         win.videoFullscreen = false
@@ -101,8 +157,17 @@ ApplicationWindow {
                 toast.show("已最小化到托盘，播放继续", "info")
             }
         } else {
+            // 真正退出应用：把前台服务一并收掉，避免通知栏留下一条
+            // 「正在播放」但其实没有进程的僵尸卡片。
+            if (win.mediaUrl !== "")
+                win.stopPlayback()
             Settings.sync()
         }
+    }
+
+    Component.onDestruction: {
+        if (win.mediaUrl !== "")
+            Platform.stopBackgroundPlayback()
     }
 
     readonly property var popups: [readerPopup, articlePopup, searchPopup, settingsPopup]
@@ -149,12 +214,25 @@ ApplicationWindow {
         win.mediaTitle = channel.name || channel.title || ""
         win.mediaKind = kind
         win.mediaId = channel.id || ""
-        win.videoMode = kind !== "radio"
+        win.videoMode = kind !== "radio" && kind !== "podcast"
         win.videoFullscreen = false
+        win.mediaStallTicks = 0
+        win.mediaStallStartMs = 0
+        win.mediaBufferingStartMs = 0
+        win.videoStallTicks = 0
+        win.videoFrameSeen = false
+        win.videoFramesSinceCheck = 0
+        win.videoStallLogged = false
+        console.log("[media] start kind=" + kind + " mirrors=" + win.mediaMirrors.length
+                    + " url=" + url)
         player.source = url
         player.play()
-        Tray.setNowPlaying(win.mediaTitle, kind === "radio" ? "广播直播" : "电视直播")
-        toast.show((kind === "radio" ? "正在收听：" : "正在播放：") + win.mediaTitle, "success")
+        // 起播当下应用还在前台，是启动前台服务最稳妥的时机（Android 14 对
+        // 后台启动 FGS 有严格限制）。服务负责熄屏后保活、锁屏媒体卡片。
+        Platform.startBackgroundPlayback(win.mediaTitle, win.mediaKindLabel(kind))
+        Tray.setNowPlaying(win.mediaTitle, win.mediaKindLabel(kind))
+        toast.show((kind === "radio" || kind === "podcast" ? "正在收听：" : "正在播放：")
+                   + win.mediaTitle, "success")
     }
 
     // 直播源失效时自动换下一条镜像线路；都失败才提示。
@@ -164,26 +242,39 @@ ApplicationWindow {
         ++win.mediaMirrorIndex
         const url = win.mediaMirrors[win.mediaMirrorIndex]
         win.mediaUrl = url
+        win.mediaStallTicks = 0
+        win.mediaStallStartMs = 0
+        win.mediaBufferingStartMs = 0
+        win.videoStallTicks = 0
+        win.videoFrameSeen = false
+        win.videoStallLogged = false
+        console.warn("[media] 切换到镜像线路 #" + win.mediaMirrorIndex + ": " + url)
         player.source = url
         player.play()
         return true
     }
 
     function togglePlayback() {
-        if (player.playbackState === MediaPlayer.PlayingState)
+        if (player.playbackState === MediaPlayer.PlayingState) {
+            console.log("[media] user pause")
             player.pause()
-        else if (win.mediaUrl !== "")
+        } else if (win.mediaUrl !== "") {
+            console.log("[media] user play")
             player.play()
+        }
     }
 
     function stopPlayback() {
+        console.log("[media] stop")
         player.stop()
         win.mediaUrl = ""
         win.mediaTitle = ""
         win.mediaKind = ""
         win.mediaId = ""
+        win.mediaBufferingStartMs = 0
         win.videoMode = false
         win.videoFullscreen = false
+        Platform.stopBackgroundPlayback()
         Tray.setNowPlaying("", "")
     }
 
@@ -224,17 +315,58 @@ ApplicationWindow {
         videoOutput: win.videoMode ? videoOutput : null
 
         onPlaybackStateChanged: {
+            win.logMedia("stateChanged")
+            win.mediaStallTicks = 0
+            win.mediaStallStartMs = 0
+            win.mediaBufferingStartMs = 0
+            win.mediaStallLogged = false
+            win.videoStallTicks = 0
+            win.videoStallLogged = false
+            win.videoFrameSeen = false
             if (playbackState === MediaPlayer.PlayingState) {
                 if (win.mediaTitle)
-                    Tray.setNowPlaying(win.mediaTitle, win.mediaKind === "radio" ? "广播直播" : "电视直播")
+                    Tray.setNowPlaying(win.mediaTitle, win.mediaKindLabel(win.mediaKind))
+                Platform.startBackgroundPlayback(win.mediaTitle,
+                                                 win.mediaKindLabel(win.mediaKind))
                 Platform.acquireAudioFocus()
             } else {
+                // 暂停时保留前台服务（锁屏卡片可以点播放续播），只是释放
+                // WakeLock；完全停止由 stopPlayback() 关闭服务。
+                Platform.updateBackgroundPlayback(false, player.position)
                 Platform.releaseAudioFocus()
                 if (playbackState === MediaPlayer.PausedState)
                     win.resumeAfterFocus = false
             }
         }
         onMediaStatusChanged: {
+            win.logMedia("statusChanged")
+
+            // 短缓冲（<5 秒）看门狗抓不到，单独记 buffering / stalled 的
+            // 起止和持续时间，用来确认“偶有卡顿”是不是网络缓冲。
+            const nowMs = Date.now()
+            if (mediaStatus === MediaPlayer.BufferingMedia
+                    || mediaStatus === MediaPlayer.StalledMedia) {
+                if (win.mediaBufferingStartMs === 0) {
+                    win.mediaBufferingStartMs = nowMs
+                    console.warn("[media] 开始缓冲：pos=" + player.position
+                                 + " status=" + win.mediaStatusName(mediaStatus)
+                                 + " buf=" + win.mediaBufferText()
+                                 + " kind=" + win.mediaKind
+                                 + " url=" + win.mediaUrl)
+                }
+            } else if (win.mediaBufferingStartMs > 0) {
+                const seconds = (nowMs - win.mediaBufferingStartMs) / 1000
+                if (seconds >= 0.8) {
+                    console.info("[media] 缓冲结束：持续 " + seconds.toFixed(1) + " 秒"
+                                 + " pos=" + player.position
+                                 + " status=" + win.mediaStatusName(mediaStatus)
+                                 + " buf=" + win.mediaBufferText()
+                                 + " kind=" + win.mediaKind
+                                 + " url=" + win.mediaUrl)
+                }
+                win.mediaBufferingStartMs = 0
+            }
+
             if (mediaStatus === MediaPlayer.EndOfMedia && win.mediaKind === "video")
                 toast.show("视频已播放结束", "info")
             if (mediaStatus === MediaPlayer.InvalidMedia && win.mediaUrl) {
@@ -245,10 +377,104 @@ ApplicationWindow {
         onErrorOccurred: function(error, errorString) {
             if (error === MediaPlayer.NoError)
                 return
+            console.warn("[media] error=" + error + " text=" + errorString
+                         + " url=" + win.mediaUrl + " mirror=" + win.mediaMirrorIndex)
             if (win.tryNextMirror())
                 return
             if (errorString && errorString.length > 0)
                 toast.show("播放错误：" + errorString, "error")
+        }
+    }
+
+    // 5 秒一次：position 不前进或视频连续两轮没有新帧 → 写警告。
+    // 只看“播放中”的直播；点播暂停/片尾不算卡住。
+    Timer {
+        id: mediaWatchdog
+        interval: 5000
+        repeat: true
+        running: win.playing && win.mediaUrl !== ""
+        property real lastPosition: -1
+
+        onRunningChanged: {
+            if (running) {
+                lastPosition = player.position
+                win.mediaStallTicks = 0
+                win.mediaStallStartMs = 0
+                win.mediaBufferingStartMs = 0
+                win.videoStallTicks = 0
+                win.mediaStallLogged = false
+                win.videoStallLogged = false
+                win.videoFramesSinceCheck = 0
+                win.videoFrameSeen = false
+            }
+        }
+        onTriggered: {
+            const pos = player.position
+            const advanced = pos > lastPosition + 150
+            lastPosition = pos
+
+            // 视频帧是独立信号：音频照常走、position 也在涨，但
+            // VideoOutput 连续没有新帧时，看到的画面就是黑屏/定格。
+            let frames = 0
+            if (win.videoMode) {
+                frames = win.videoFramesSinceCheck
+                win.videoFramesSinceCheck = 0
+                if (win.videoFrameSeen && frames === 0)
+                    ++win.videoStallTicks
+                else
+                    win.videoStallTicks = 0
+            }
+
+            const nowMs = Date.now()
+            if (advanced) {
+                if (win.mediaStallStartMs > 0) {
+                    const seconds = (nowMs - win.mediaStallStartMs) / 1000
+                    console.info("[media] 卡顿结束：持续 " + seconds.toFixed(1) + " 秒"
+                                 + " pos=" + pos
+                                 + " buf=" + win.mediaBufferText()
+                                 + " status=" + win.mediaStatusName(player.mediaStatus)
+                                 + " active=" + win.active
+                                 + " url=" + win.mediaUrl)
+                    win.mediaStallStartMs = 0
+                } else if (win.mediaStallLogged) {
+                    console.info("[media] 已恢复：pos=" + pos)
+                }
+                win.mediaStallTicks = 0
+                win.mediaStallLogged = false
+            } else {
+                if (win.mediaStallStartMs === 0) {
+                    win.mediaStallStartMs = nowMs
+                    console.warn("[media] 开始卡顿：pos=" + pos
+                                 + " status=" + win.mediaStatusName(player.mediaStatus)
+                                 + " buf=" + win.mediaBufferText()
+                                 + " kind=" + win.mediaKind
+                                 + " active=" + win.active
+                                 + " url=" + win.mediaUrl)
+                }
+                ++win.mediaStallTicks
+            }
+
+            if (win.videoMode && win.videoStallTicks >= 2 && !win.videoStallLogged) {
+                win.videoStallLogged = true
+                console.warn("[media] 视频连续无帧：pos=" + pos
+                             + " status=" + win.mediaStatusName(player.mediaStatus)
+                             + " active=" + win.active
+                             + " url=" + win.mediaUrl)
+            } else if (frames > 0) {
+                win.videoStallLogged = false
+            }
+
+            // 两轮（约 10 秒）没有任何进度才算异常，避免缓冲抖动误报。
+            if (win.mediaStallTicks < 2 || win.mediaStallLogged)
+                return
+            win.mediaStallLogged = true
+            console.warn("[media] 播放疑似卡住：pos=" + pos
+                         + " status=" + win.mediaStatusName(player.mediaStatus)
+                         + " kind=" + win.mediaKind
+                         + " frames=" + frames
+                         + " videoStallTicks=" + win.videoStallTicks
+                         + " active=" + win.active
+                         + " url=" + win.mediaUrl)
         }
     }
 
@@ -267,6 +493,18 @@ ApplicationWindow {
             if (win.resumeAfterFocus && win.mediaUrl !== "")
                 player.play()
             win.resumeAfterFocus = false
+        }
+        // 锁屏/通知栏/蓝牙耳机：1=播放 2=暂停 3=停止
+        function onMediaCommand(command) {
+            if (command === 1) {
+                if (win.mediaUrl !== "" && !win.playing)
+                    player.play()
+            } else if (command === 2) {
+                if (win.playing)
+                    player.pause()
+            } else if (command === 3) {
+                win.stopPlayback()
+            }
         }
     }
 
@@ -441,12 +679,12 @@ ApplicationWindow {
             anchors.left: parent.left
             anchors.right: parent.right
             height: Theme.px(46)
-            spacing: Theme.spaceLg
+            spacing: Theme.spaceMd
             anchors.leftMargin: Theme.spaceMd
             visible: win.currentTab === "watch"
 
             Repeater {
-                model: ["电视", "直播", "广播", "视频", "纪录片"]
+                model: ["电视", "直播", "广播", "播客", "视频", "纪录片"]
                 delegate: Item {
                     width: watchTabText.implicitWidth + Theme.px(8)
                     height: watchTabs.height
@@ -494,6 +732,17 @@ ApplicationWindow {
                 id: videoOutput
                 anchors.fill: parent
                 fillMode: VideoOutput.PreserveAspectFit
+            }
+
+            // 排障：统计视频帧。解码器 input/output 帧率都正常但 renderFps=0
+            // 时（ColorOS 媒体监控能看到），这里会表现为连续没有新帧，
+            // 5 秒看门狗会把它写进日志。
+            Connections {
+                target: videoOutput.videoSink
+                function onVideoFrameChanged(frame) {
+                    win.videoFramesSinceCheck++
+                    win.videoFrameSeen = true
+                }
             }
 
             property bool controlsVisible: true
@@ -592,6 +841,7 @@ ApplicationWindow {
                 WatchPage {
                     onPlayRequested: function(channel) { win.playChannel(channel, channel.kind || "tv") }
                     onRadioRequested: function(channel) { win.playChannel(channel, "radio") }
+                    onPodcastRequested: function(episode) { win.playChannel(episode, "podcast") }
                 }
                 VocabPage {}
             }
@@ -647,6 +897,11 @@ ApplicationWindow {
             onClicked: {
                 if (win.mediaKind === "radio") {
                     radioFull.visible = true
+                } else if (win.mediaKind === "podcast") {
+                    // 回到播客列表，方便接着选下一期；不进入视频全屏。
+                    win.currentTab = "watch"
+                    win.watchTab = 3
+                    win.videoFullscreen = false
                 } else {
                     win.currentTab = "watch"
                     win.videoFullscreen = true
@@ -688,7 +943,9 @@ ApplicationWindow {
                     elide: Text.ElideRight
                 }
                 Text {
-                    text: win.mediaKind === "radio" ? "广播直播 · 后台播放" : "直播 · 后台播放"
+                    text: win.mediaKind === "radio" ? "广播直播 · 后台播放"
+                          : win.mediaKind === "podcast" ? "播客 · 后台播放"
+                          : "直播 · 后台播放"
                     color: Theme.faintText
                     font.pixelSize: Theme.fontXs
                 }
@@ -936,6 +1193,8 @@ ApplicationWindow {
     }
 
     onActiveChanged: {
+        console.log("[app] active=" + active + " visibility=" + visibility
+                    + " playing=" + win.playing + " url=" + win.mediaUrl)
         // 前台常亮：窗口（Activity）到前台就保持屏幕常亮，切后台交给系统正常休眠。
         // 用 FLAG_KEEP_SCREEN_ON 而不是 WakeLock——不需要权限，窗口不可见即自动失效。
         if (win.isAndroid)

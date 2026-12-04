@@ -90,6 +90,17 @@ int main(int argc, char *argv[])
     QQuickStyle::setStyle(QStringLiteral("Basic"));
 
     AppSettings settings;
+    // 「写入日志文件」开关（设置 → 调试）。打开后 qDebug/qInfo 也落盘；
+    // 关闭时 Logger 仍会保留警告/错误，方便用户事后把 furui.log 发回来。
+    Logger *logger = Logger::instance();
+    logger->setFileEnabled(settings.logToFile());
+    QObject::connect(&settings, &AppSettings::logToFileChanged, logger,
+                     [logger, &settings] { logger->setFileEnabled(settings.logToFile()); });
+    qInfo().noquote() << QStringLiteral("[app] 启动 福瑞外语 v%1 · Qt %2 · 日志文件 %3（详细日志=%4）")
+                             .arg(QStringLiteral(FURUI_FRENCH_VERSION),
+                                  QString::fromLatin1(qVersion()),
+                                  logger->filePath(),
+                                  settings.logToFile() ? QStringLiteral("开") : QStringLiteral("关"));
     Theme theme;
     theme.setMode(settings.themeMode());
     theme.setUiScale(settings.fontScale());

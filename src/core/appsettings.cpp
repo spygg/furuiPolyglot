@@ -44,6 +44,7 @@ AppSettings::AppSettings(QObject *parent)
     m_translationProvider = m_settings.value(QStringLiteral("translate/provider"), 4).toInt();
     m_autoTranslate = m_settings.value(QStringLiteral("translate/autoSentences"), false).toBool();
     m_backgroundPlay = m_settings.value(QStringLiteral("player/backgroundPlay"), true).toBool();
+    m_logToFile = m_settings.value(QStringLiteral("debug/logToFile"), true).toBool();
     m_showPhonetic = m_settings.value(QStringLiteral("learn/showPhonetic"), true).toBool();
     m_volume = m_settings.value(QStringLiteral("player/volume"), 0.8).toDouble();
     m_lastTab = m_settings.value(QStringLiteral("ui/lastTab"), QStringLiteral("home")).toString();
@@ -138,6 +139,15 @@ void AppSettings::setBackgroundPlay(bool on)
     m_backgroundPlay = on;
     m_settings.setValue(QStringLiteral("player/backgroundPlay"), on);
     emit backgroundPlayChanged();
+}
+
+void AppSettings::setLogToFile(bool on)
+{
+    if (m_logToFile == on)
+        return;
+    m_logToFile = on;
+    m_settings.setValue(QStringLiteral("debug/logToFile"), on);
+    emit logToFileChanged();
 }
 
 void AppSettings::setShowPhonetic(bool on)

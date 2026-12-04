@@ -1,5 +1,5 @@
 {
-  "_comment": "Optional remote sources. Bundled articles are always available offline. The JSON news endpoint mimics CGTN app-api responses; RSS brings real French news into the reader (sentences are translated on demand). RFI/LeMonde feeds were removed: both time out on mainland-China networks (verified on PC and Android), leaving only France24 which is reachable. The main news stream comes from the CGTN French cardgroups API, so RSS is a supplement only. The readings.feeds section is the daily-reading pool: franceinfo's headline feed (title + lead sentences per item) is turned into reading cards inline, no detail-page fetch, so it stays fast on a slow link. The old UN French feed (ONU Info) was dropped: the channel now returns 0 items, and every article used to need a separate news.un.org detail request.",
+  "_comment": "Optional remote sources. Bundled articles are always available offline. The JSON news endpoint mimics CGTN app-api responses; RSS brings real French news into the reader (sentences are translated on demand). RFI/LeMonde feeds were removed: both time out on mainland-China networks (verified on PC and Android), leaving only France24 which is reachable. The main news stream comes from the CGTN French cardgroups API, so RSS is a supplement only. The readings.feeds section is the daily-reading pool: franceinfo's headline feed (title + lead sentences per item) is turned into reading cards inline, no detail-page fetch, so it stays fast on a slow link. The old UN French feed (ONU Info) was dropped: the channel now returns 0 items, and every article used to need a separate news.un.org detail request. podcasts.feeds holds French Radio France short columns; their enclosure host is rewritten to radiofrance-podcast.net because proxycast.radiofrance.fr is unreachable on mainland networks, while radiofrance-podcast.net 302s to a reachable CDN.",
   "news": {
     "enabled": false,
     "url": "https://example.com/api/news?lang=fr",
@@ -23,6 +23,26 @@
         "url": "https://www.france24.com/fr/rss",
         "source": "France 24",
         "limit": 12
+      }
+    ]
+  },
+  "podcasts": {
+    "enabled": true,
+    "feeds": [
+      {
+        "url": "https://radiofrance-podcast.net/podcast09/podcast_bea62ac0-4809-11e5-bab6-005056a87c30.xml",
+        "source": "Tout va trop vite",
+        "limit": 8
+      },
+      {
+        "url": "https://radiofrance-podcast.net/podcast09/rss_25588.xml",
+        "source": "Rébecca Balestra",
+        "limit": 6
+      },
+      {
+        "url": "https://radiofrance-podcast.net/podcast09/podcast_a0d330b0-31dd-4a1a-b5d8-c1b0c017a940.xml",
+        "source": "Elvira Masson",
+        "limit": 6
       }
     ]
   },

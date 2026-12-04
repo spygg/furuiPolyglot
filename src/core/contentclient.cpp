@@ -31,6 +31,7 @@ ContentClient::ContentClient(QObject *parent)
     m_videos = new VariantListModel(this);
     m_tvChannels = new VariantListModel(this);
     m_radioChannels = new VariantListModel(this);
+    m_podcastEpisodes = new VariantListModel(this);
     m_searchResults = new VariantListModel(this);
     m_bookResults = new VariantListModel(this);
 }
@@ -69,8 +70,10 @@ void ContentClient::load()
                 applySources(doc.object().toVariantMap());
         }
         refreshReadingRss();
+        refreshPodcasts();
     } else {
         refreshRssForLanguage();
+        refreshPodcasts();   // 非法语会直接清空
     }
     refreshCgtn();
 
@@ -165,6 +168,7 @@ void ContentClient::setLanguage(const QString &code)
     refreshRssForLanguage();
     if (m_language == QStringLiteral("fr"))
         refreshReadingRss();
+    refreshPodcasts();
     refreshCgtn();
 }
 
@@ -696,6 +700,215 @@ QVariantList ContentClient::parseRss(const QByteArray &data, const QString &sour
         }
     }
     return articles;
+}
+
+// ---------------------------------------------------------------------------
+// 播客：sources.json 里配置若干法语 RSS，按顺序抓取后聚合成一个列表。
+// Radio France 的 enclosure 指向 proxycast.radiofrance.fr，这个域名在部分
+// 网络（含国内）连不通；但同一路径在 radiofrance-podcast.net 上会 302 到
+// 可用的 CDN，所以统一改写 host，播放时仍由播放器跟随 302。
+// ---------------------------------------------------------------------------
+
+void ContentClient::refreshPodcasts()
+{
+    if (m_language != QStringLiteral("fr")) {
+        ++m_podcastGeneration;
+        m_podcastQueue.clear();
+        m_podcastCollect.clear();
+        if (m_podcastLoading) {
+            m_podcastLoading = false;
+            emit podcastLoadingChanged();
+        }
+        if (m_podcastEpisodes->count() > 0)
+            m_podcastEpisodes->setItems({});
+        return;
+    }
+
+    // 已经有一轮在跑时直接复用，避免反复点刷新把请求叠起来。
+    if (m_podcastLoading)
+        return;
+
+    QFile file(QStringLiteral(":/data/sources.json"));
+    if (!file.open(QIODevice::ReadOnly))
+        return;
+    const QJsonDocument doc = QJsonDocument::fromJson(file.readAll());
+    if (!doc.isObject())
+        return;
+
+    const QVariantMap podcasts = doc.object().toVariantMap()
+                                   .value(QStringLiteral("podcasts")).toMap();
+    if (!podcasts.value(QStringLiteral("enabled"), false).toBool()) {
+        if (m_podcastEpisodes->count() > 0)
+            m_podcastEpisodes->setItems({});
+        return;
+    }
+
+    m_podcastQueue = podcasts.value(QStringLiteral("feeds")).toList();
+    m_podcastCollect.clear();
+    const int generation = ++m_podcastGeneration;
+    if (m_podcastQueue.isEmpty())
+        return;
+
+    m_podcastLoading = true;
+    emit podcastLoadingChanged();
+    fetchNextPodcastFeed(generation);
+}
+
+void ContentClient::fetchNextPodcastFeed(int generation)
+{
+    if (generation != m_podcastGeneration)
+        return;
+
+    if (m_podcastQueue.isEmpty()) {
+        if (!m_podcastCollect.isEmpty()) {
+            std::sort(m_podcastCollect.begin(), m_podcastCollect.end(),
+                      [](const QVariant &a, const QVariant &b) {
+                          return a.toMap().value(QStringLiteral("time")).toString()
+                                 > b.toMap().value(QStringLiteral("time")).toString();
+                      });
+
+            QVariantList merged;
+            QSet<QString> seen;
+            for (const QVariant &v : m_podcastCollect) {
+                const QString id = v.toMap().value(QStringLiteral("id")).toString();
+                if (id.isEmpty() || seen.contains(id))
+                    continue;
+                seen.insert(id);
+                merged.append(v);
+            }
+            if (!merged.isEmpty()) {
+                qInfo() << "[podcast] 聚合" << merged.size() << "期";
+                m_podcastEpisodes->setItems(merged);
+            }
+        }
+        m_podcastLoading = false;
+        emit podcastLoadingChanged();
+        return;
+    }
+
+    const QVariantMap feed = m_podcastQueue.takeFirst().toMap();
+    const QString url = feed.value(QStringLiteral("url")).toString();
+    const QString show = feed.value(QStringLiteral("source"), QStringLiteral("Podcast")).toString();
+    const int limit = feed.value(QStringLiteral("limit"), 8).toInt();
+    if (url.isEmpty()) {
+        fetchNextPodcastFeed(generation);
+        return;
+    }
+
+    HttpClient::instance()->get(url, [this, show, limit, generation](const HttpClient::Reply &reply) {
+        if (generation != m_podcastGeneration)
+            return;
+        if (reply.ok()) {
+            m_podcastCollect += parsePodcastRss(reply.body, show, limit);
+        } else {
+            qWarning() << "[podcast]" << show << "拉取失败 status=" << reply.status
+                       << "err=" << reply.error;
+        }
+        // 串行抓取：HttpClient 只有一个网络线程，并发 TLS 会互相拖垮。
+        fetchNextPodcastFeed(generation);
+    }, 20000);
+}
+
+QVariantList ContentClient::parsePodcastRss(const QByteArray &data, const QString &show, int limit)
+{
+    QVariantList episodes;
+    QXmlStreamReader xml(data);
+    QString title, desc, pubDate, guid, audio, durationText, link, image;
+
+    auto flush = [&]() {
+        if (title.isEmpty() || audio.isEmpty() || episodes.size() >= limit)
+            return;
+
+        QUrl audioUrl(audio);
+        const QString host = audioUrl.host();
+        if (host.contains(QStringLiteral("proxycast"))
+                || host.endsWith(QStringLiteral("radiofrance.fr"))) {
+            audioUrl.setScheme(QStringLiteral("https"));
+            audioUrl.setHost(QStringLiteral("radiofrance-podcast.net"));
+        }
+
+        QString normalizedDate = pubDate.trimmed();
+        normalizedDate.replace(QStringLiteral(" GMT"), QStringLiteral(" +0000"));
+        const QDateTime parsedDate = QDateTime::fromString(normalizedDate, Qt::RFC2822Date);
+
+        QVariantMap episode;
+        episode.insert(QStringLiteral("id"),
+                       guid.isEmpty() ? audioUrl.toString() : guid);
+        episode.insert(QStringLiteral("title"), stripHtml(title));
+        episode.insert(QStringLiteral("show"), show);
+        // France Inter 的 description 开头是「durée : 00:03:19 - 」，卡片上
+        // 已经单独显示时长，去掉这段避免重复占一行。
+        QString cleanDesc = stripHtml(desc).trimmed();
+        static const QRegularExpression durationPrefix(
+            QStringLiteral("^durée\\s*:\\s*\\d{1,2}(?::\\d{2}){1,2}\\s*[-–—]\\s*"),
+            QRegularExpression::CaseInsensitiveOption);
+        cleanDesc.remove(durationPrefix);
+        episode.insert(QStringLiteral("desc"), cleanDesc.left(280));
+        episode.insert(QStringLiteral("time"),
+                       parsedDate.isValid() ? parsedDate.toString(Qt::ISODate).left(16)
+                                            : pubDate.left(16));
+        episode.insert(QStringLiteral("duration"), parseDurationSeconds(durationText));
+        episode.insert(QStringLiteral("durationText"), durationText);
+        episode.insert(QStringLiteral("url"), audioUrl.toString());
+        episode.insert(QStringLiteral("urls"), QVariantList{audioUrl.toString()});
+        episode.insert(QStringLiteral("link"), link);
+        episode.insert(QStringLiteral("image"), image);
+        episodes.append(episode);
+    };
+
+    while (!xml.atEnd() && episodes.size() < limit) {
+        xml.readNext();
+        if (xml.isStartElement()) {
+            const QString name = xml.name().toString();
+            if (name == QStringLiteral("item")) {
+                title.clear(); desc.clear(); pubDate.clear(); guid.clear();
+                audio.clear(); durationText.clear(); link.clear(); image.clear();
+            } else if (name == QStringLiteral("title")) {
+                title = xml.readElementText(QXmlStreamReader::IncludeChildElements);
+                continue;
+            } else if (name == QStringLiteral("link")) {
+                link = xml.readElementText(QXmlStreamReader::IncludeChildElements);
+                continue;
+            } else if (name == QStringLiteral("description")) {
+                desc = xml.readElementText(QXmlStreamReader::IncludeChildElements);
+                continue;
+            } else if (name == QStringLiteral("pubDate")) {
+                pubDate = xml.readElementText(QXmlStreamReader::IncludeChildElements);
+                continue;
+            } else if (name == QStringLiteral("guid")) {
+                guid = xml.readElementText(QXmlStreamReader::IncludeChildElements);
+                continue;
+            } else if (name == QStringLiteral("duration")) {
+                durationText = xml.readElementText(QXmlStreamReader::IncludeChildElements);
+                continue;
+            } else if (name == QStringLiteral("enclosure")) {
+                const QString type = xml.attributes().value(QStringLiteral("type")).toString();
+                if (type.isEmpty() || type.startsWith(QStringLiteral("audio")))
+                    audio = xml.attributes().value(QStringLiteral("url")).toString();
+            } else if (name == QStringLiteral("image") && image.isEmpty()) {
+                image = xml.attributes().value(QStringLiteral("href")).toString();
+            } else if (name == QStringLiteral("thumbnail") && image.isEmpty()) {
+                image = xml.attributes().value(QStringLiteral("url")).toString();
+            }
+        } else if (xml.isEndElement() && xml.name() == QStringLiteral("item")) {
+            flush();
+        }
+    }
+    return episodes;
+}
+
+int ContentClient::parseDurationSeconds(const QString &text)
+{
+    const QStringList parts = text.trimmed().split(QLatin1Char(':'));
+    int seconds = 0;
+    for (const QString &part : parts) {
+        bool ok = false;
+        const int value = part.toInt(&ok);
+        if (!ok)
+            return 0;
+        seconds = seconds * 60 + value;
+    }
+    return seconds;
 }
 
 QVariantList ContentClient::parseArticleBody(const QByteArray &html)

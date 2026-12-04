@@ -30,6 +30,9 @@ public:
     Q_PROPERTY(VariantListModel *videos READ videos CONSTANT)
     Q_PROPERTY(VariantListModel *tvChannels READ tvChannels CONSTANT)
     Q_PROPERTY(VariantListModel *radioChannels READ radioChannels CONSTANT)
+    // 法语播客（目前接 Radio France 的短专栏）。其它语种为空。
+    Q_PROPERTY(VariantListModel *podcastEpisodes READ podcastEpisodes CONSTANT)
+    Q_PROPERTY(bool podcastLoading READ podcastLoading NOTIFY podcastLoadingChanged)
     Q_PROPERTY(VariantListModel *searchResults READ searchResults CONSTANT)
     Q_PROPERTY(VariantListModel *bookResults READ bookResults CONSTANT)
     Q_PROPERTY(bool downloadingBook READ downloadingBook NOTIFY downloadingBookChanged)
@@ -59,12 +62,16 @@ public:
     VariantListModel *videos() const { return m_videos; }
     VariantListModel *tvChannels() const { return m_tvChannels; }
     VariantListModel *radioChannels() const { return m_radioChannels; }
+    VariantListModel *podcastEpisodes() const { return m_podcastEpisodes; }
+    bool podcastLoading() const { return m_podcastLoading; }
     VariantListModel *searchResults() const { return m_searchResults; }
     bool loading() const { return m_loading; }
     QString lastError() const { return m_lastError; }
 
     Q_INVOKABLE void load();
     Q_INVOKABLE void search(const QString &keyword);
+    // 重新拉取播客 RSS（设置页/播客页的刷新按钮会调用）。
+    Q_INVOKABLE void refreshPodcasts();
     Q_INVOKABLE QVariantMap articleById(const QString &id) const;
     Q_INVOKABLE QVariantMap readingById(const QString &id) const;
     Q_INVOKABLE QVariantMap channelById(const QString &id, const QString &kind) const;
@@ -107,6 +114,7 @@ signals:
     void categoryChanged();
     void articleDetailReady(const QString &id, const QVariantMap &article);
     void downloadingBookChanged();
+    void podcastLoadingChanged();
     // 在线书下载完成，参数是新条目 id；失败时为空串（原因见 lastError）
     void bookReady(const QString &id);
     // 新闻详情页正文抽取完成（段落已替换成全文）
@@ -136,6 +144,9 @@ private:
     void finishRssMerge(QVariantList fresh);
     void finishReadingMerge(QVariantList fresh, int generation);
     static QVariantList parseRss(const QByteArray &data, const QString &source, int limit);
+    static QVariantList parsePodcastRss(const QByteArray &data, const QString &show, int limit);
+    void fetchNextPodcastFeed(int generation);
+    static int parseDurationSeconds(const QString &text);
     static QVariantList parseArticleBody(const QByteArray &html);
     static QString stripHtml(QString text);
     static QStringList splitSentences(const QString &text);
@@ -157,6 +168,7 @@ private:
     VariantListModel *m_videos = nullptr;
     VariantListModel *m_tvChannels = nullptr;
     VariantListModel *m_radioChannels = nullptr;
+    VariantListModel *m_podcastEpisodes = nullptr;
     VariantListModel *m_searchResults = nullptr;
     VariantListModel *m_bookResults = nullptr;
     bool m_loading = false;
@@ -173,6 +185,11 @@ private:
     QSet<QString> m_bodyFetches;      // 正在抓全文的新闻 id，防重复请求
     QStringList m_userFeeds;          // 用户自定义 RSS 源
     int m_readingGeneration = 0;
+    // 播客：内置配置来自 sources.json 的 podcasts.feeds，按顺序抓取后聚合。
+    QVariantList m_podcastQueue;
+    QVariantList m_podcastCollect;
+    int m_podcastGeneration = 0;
+    bool m_podcastLoading = false;
     QString m_language = QStringLiteral("fr");
     // 内置内容包只解析一次：启动时 articles/readings/videos/tv/radio 会分别
     // 取同一个 content.json，之前每条路径都重新读盘 + JSON 解析。

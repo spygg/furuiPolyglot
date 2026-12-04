@@ -36,6 +36,19 @@ enum AudioEvent {
     EventGain = 5,
     EventNoisy = 6
 };
+
+const char *audioEventName(int event)
+{
+    switch (event) {
+    case EventLoss:         return "loss";
+    case EventLossTransient: return "loss-transient";
+    case EventDuck:         return "duck";
+    case EventUnduck:       return "unduck";
+    case EventGain:         return "gain";
+    case EventNoisy:        return "noisy(headphones-unplugged)";
+    default:                return "unknown";
+    }
+}
 } // namespace
 
 PlatformBridge::PlatformBridge(QObject *parent)
@@ -84,9 +97,15 @@ void jniBookPicked(JNIEnv *env, jclass, jstring path)
     PlatformBridge::instance()->handleBookPicked(local);
 }
 
+void jniMediaCommand(JNIEnv *, jclass, jint command)
+{
+    PlatformBridge::instance()->handleMediaCommand(int(command));
+}
+
 constexpr const char *kAudioClass = "com/polyglot/AudioFocusHelper";
 constexpr const char *kSystemUiClass = "com/polyglot/SystemUi";
 constexpr const char *kBookPickerClass = "com/polyglot/BookPicker";
+constexpr const char *kPlaybackClass = "com/polyglot/PlaybackService";
 
 } // namespace
 #endif
@@ -138,6 +157,16 @@ void PlatformBridge::install()
         qWarning() << "[platform] 注册文件选择回调失败";
     env.checkAndClearExceptions();
 
+    static const JNINativeMethod playbackMethods[] = {
+        { const_cast<char *>("nativePlaybackCommand"), const_cast<char *>("(I)V"),
+          reinterpret_cast<void *>(&jniMediaCommand) }
+    };
+    if (env.registerNativeMethods(kPlaybackClass, playbackMethods, 1))
+        qInfo() << "[platform] 已注册播放服务回调";
+    else
+        qWarning() << "[platform] 注册播放服务回调失败";
+    env.checkAndClearExceptions();
+
     // onCreate 里的首次上报早于这里的注册，会被 UnsatisfiedLinkError 吞掉，
     // 所以注册完主动让 Java 再推一次当前 insets。
     const QJniObject context = QNativeInterface::QAndroidApplication::context();
@@ -149,6 +178,8 @@ void PlatformBridge::install()
 
 void PlatformBridge::handleAudioEvent(int event)
 {
+    qInfo().noquote() << QStringLiteral("[audio] 系统事件：%1")
+                             .arg(QString::fromLatin1(audioEventName(event)));
     QMetaObject::invokeMethod(this, [this, event] {
         switch (event) {
         case EventLoss:
@@ -320,6 +351,7 @@ void PlatformBridge::handleInsets(int leftDp, int topDp, int rightDp, int bottom
 void PlatformBridge::acquireAudioFocus()
 {
 #ifdef Q_OS_ANDROID
+    qInfo() << "[audio] 申请音频焦点";
     const QJniObject context = QNativeInterface::QAndroidApplication::context();
     if (!context.isValid())
         return;
@@ -331,12 +363,65 @@ void PlatformBridge::acquireAudioFocus()
 void PlatformBridge::releaseAudioFocus()
 {
 #ifdef Q_OS_ANDROID
+    qInfo() << "[audio] 释放音频焦点";
     const QJniObject context = QNativeInterface::QAndroidApplication::context();
     if (!context.isValid())
         return;
     QJniObject::callStaticMethod<void>(kAudioClass, "release",
                                        "(Landroid/content/Context;)V", context.object());
 #endif
+}
+
+void PlatformBridge::startBackgroundPlayback(const QString &title, const QString &subtitle)
+{
+#ifdef Q_OS_ANDROID
+    qInfo().noquote() << QStringLiteral("[media] 启动播放前台服务：%1 / %2").arg(title, subtitle);
+    const QJniObject context = QNativeInterface::QAndroidApplication::context();
+    if (!context.isValid())
+        return;
+    const QJniObject jTitle = QJniObject::fromString(title);
+    const QJniObject jSubtitle = QJniObject::fromString(subtitle);
+    QJniEnvironment env;
+    QJniObject::callStaticMethod<void>(kPlaybackClass, "start",
+                                       "(Landroid/content/Context;Ljava/lang/String;Ljava/lang/String;)V",
+                                       context.object(), jTitle.object(), jSubtitle.object());
+    if (env.checkAndClearExceptions())
+        qWarning() << "[media] 启动播放前台服务失败";
+#endif
+}
+
+void PlatformBridge::updateBackgroundPlayback(bool playing, qint64 positionMs)
+{
+#ifdef Q_OS_ANDROID
+    QJniEnvironment env;
+    QJniObject::callStaticMethod<void>(kPlaybackClass, "update", "(ZJ)V",
+                                       jboolean(playing), jlong(positionMs));
+    if (env.checkAndClearExceptions())
+        qWarning() << "[media] 更新播放服务状态失败";
+#endif
+}
+
+void PlatformBridge::stopBackgroundPlayback()
+{
+#ifdef Q_OS_ANDROID
+    qInfo() << "[media] 停止播放前台服务";
+    const QJniObject context = QNativeInterface::QAndroidApplication::context();
+    if (!context.isValid())
+        return;
+    QJniEnvironment env;
+    QJniObject::callStaticMethod<void>(kPlaybackClass, "stop",
+                                       "(Landroid/content/Context;)V", context.object());
+    if (env.checkAndClearExceptions())
+        qWarning() << "[media] 停止播放前台服务失败";
+#endif
+}
+
+void PlatformBridge::handleMediaCommand(int command)
+{
+    qInfo() << "[media] 收到系统媒体指令：" << command;
+    QMetaObject::invokeMethod(this, [this, command] {
+        emit mediaCommand(command);
+    }, Qt::QueuedConnection);
 }
 
 void PlatformBridge::applyWindowEffects(QObject *window, bool dark)
@@ -387,6 +472,7 @@ void PlatformBridge::setLightSystemBars(bool light, unsigned int argb)
 void PlatformBridge::setKeepScreenOn(bool on)
 {
 #ifdef Q_OS_ANDROID
+    qInfo() << "[app] setKeepScreenOn=" << on;
     const QJniObject context = QNativeInterface::QAndroidApplication::context();
     if (!context.isValid())
         return;

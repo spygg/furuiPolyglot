@@ -1,6 +1,9 @@
 package com.polyglot;
 
+import android.Manifest;
 import android.content.Intent;
+import android.content.pm.PackageManager;
+import android.os.Build;
 import android.os.Bundle;
 import android.util.Log;
 
@@ -27,6 +30,14 @@ public class FuruiActivity extends QtActivity {
         SystemUi.prepare(this);
         super.onCreate(savedInstanceState);
         SystemUi.setup(this);
+
+        // Android 13+ 前台服务通知需要用户授权；不授权服务仍能运行（进程不被
+        // 冻结），只是通知栏/锁屏看不到卡片。首次启动问一次即可。
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
+                && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)
+                        != PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(new String[] { Manifest.permission.POST_NOTIFICATIONS }, 1001);
+        }
     }
 
     @Override

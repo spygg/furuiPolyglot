@@ -38,6 +38,11 @@ public:
 
     Q_INVOKABLE void acquireAudioFocus();
     Q_INVOKABLE void releaseAudioFocus();
+    // 播放期间的前台服务 + MediaSession（锁屏/通知栏控制，避免 ColorOS
+    // 在熄屏后冻结进程或静音后台音频）。暂停时服务保留，停止时关闭。
+    Q_INVOKABLE void startBackgroundPlayback(const QString &title, const QString &subtitle);
+    Q_INVOKABLE void updateBackgroundPlayback(bool playing, qint64 positionMs);
+    Q_INVOKABLE void stopBackgroundPlayback();
     // light=true 表示浅色主题（状态栏用深色图标）；argb 是挖孔区域底色，
     // 由调用方传 QML 报头色（Theme.surface），保证无缝且随主题切换。
     Q_INVOKABLE void setLightSystemBars(bool light, unsigned int argb = 0xFFFFFFFF);
@@ -57,6 +62,8 @@ public:
     void handleAudioEvent(int event);
     void handleInsets(int leftDp, int topDp, int rightDp, int bottomDp);
     void handleBookPicked(const QString &path);
+    // 锁屏/通知栏的播放控制（1=播放 2=暂停 3=停止）回传 QML。
+    void handleMediaCommand(int command);
 
 signals:
     // Another app took audio focus (or headphones were unplugged).
@@ -67,6 +74,8 @@ signals:
     void insetsChanged();
     // 系统文件选择器选完文件（已复制到应用私有目录）
     void bookFilePicked(const QString &path);
+    // 锁屏/通知栏/蓝牙的媒体指令：1=播放 2=暂停 3=停止
+    void mediaCommand(int command);
 
 private:
     // 参考福瑞音乐 PlatformAdapter：用 android.R.id.content 的 getLocationOnScreen
