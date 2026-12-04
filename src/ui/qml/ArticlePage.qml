@@ -258,7 +258,7 @@ Item {
         anchors.left: parent.left
         anchors.right: parent.right
         // 底部留出系统手势条/导航栏，长文最后一段不会被压住。
-        contentHeight: bodyColumn.implicitHeight + Theme.spaceLg + win.bottomInset
+        contentHeight: bodyColumn.implicitHeight + Theme.spaceLg + win.padBottom
         clip: true
         flickableDirection: Flickable.VerticalFlick
         boundsBehavior: Flickable.StopAtBounds

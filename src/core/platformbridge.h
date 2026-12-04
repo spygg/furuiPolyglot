@@ -21,6 +21,10 @@ class PlatformBridge : public QObject
     Q_PROPERTY(int bottomInset READ bottomInset NOTIFY insetsChanged)
     Q_PROPERTY(bool isAndroid READ isAndroid CONSTANT)
     Q_PROPERTY(bool ducked READ ducked NOTIFY duckedChanged)
+    // Qt 渲染面（android.R.id.content 里的 Qt 表面）在**屏幕**坐标系里的 y 偏移（dp）。
+    // 0 = 窗口铺到了屏幕顶端（边到边）；等于状态栏高度 = 窗口被系统 fit 到了
+    // 状态栏下面（挖孔非全面屏机型）。QML 用它算「还需要自己让多少」。
+    Q_PROPERTY(int surfaceTop READ surfaceTop NOTIFY insetsChanged)
 
 public:
     explicit PlatformBridge(QObject *parent = nullptr);
@@ -32,6 +36,7 @@ public:
     int bottomInset() const { return m_bottomInset; }
     bool isAndroid() const;
     bool ducked() const { return m_ducked; }
+    int surfaceTop() const { return int(qRound(m_surfaceOffsetTop)); }
 
     // Called from main() once the engine is up; registers JNI natives.
     void install();
@@ -85,11 +90,12 @@ signals:
 
 private:
     // 参考福瑞音乐 PlatformAdapter：用 android.R.id.content 的 getLocationOnScreen
-    // 实测 Qt 表面在屏幕上的真实原点。部分 ROM（含真机 PLU110）把整个表面下移
-    // 一个状态栏高度，但 Qt 窗口高度不变、x/y 恒 0 —— 按窗口高度定位的底栏
-    // 会溢出屏幕被裁（底部导航只剩一条边）。这个偏移必须补进 bottom inset。
+    // 实测 Qt 表面在屏幕上的真实原点。部分 ROM 把整个表面下移一个状态栏高度，
+    // 但 Qt 窗口高度不变、x/y 恒 0。这个偏移**不**并进 bottom / left inset
+    // （它不是系统导航条占用，并进去会让底栏多留一截），而是作为 surfaceTop
+    // 单独上报：QML 用它判断渲染面是否已经落在系统栏里面，再决定还要不要让位。
     void querySurfaceOffset(double &offsetTopDp, double &offsetLeftDp);
-    // 用当前 pending 原始值 + 表面偏移算出最终四边 inset 并应用（gen 防旧值回写）。
+    // 应用去抖后的四边安全区（gen 防旧值回写）。
     void applyInsets(quint64 gen);
 
     int m_pendingLeft = 0;
@@ -102,6 +108,7 @@ private:
     int m_bottomInset = 0;
     double m_surfaceOffsetTop = 0;
     double m_surfaceOffsetLeft = 0;
+    int m_emittedSurfaceTop = -1;
     // 旋转 / 窗口 attach 过渡期会连发 40→0 两组值；用序号保证只应用最后一组。
     quint64 m_insetGen = 0;
     bool m_ducked = false;

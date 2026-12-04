@@ -19,7 +19,7 @@ Rectangle {
     anchors.bottom: parent.bottom
     // Android 上底栏 = navBarHeight(62) + 手势条 inset（约 110px 总高），
     // 固定 90px 会让提示压进系统导航条后面；桌面无 inset 不受影响。
-    anchors.bottomMargin: Theme.px(90) + (win.isAndroid ? win.bottomInset : 0)
+    anchors.bottomMargin: Theme.px(90) + (win.isAndroid ? win.padBottom : 0)
 
     Text {
         id: text

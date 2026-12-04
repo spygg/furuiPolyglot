@@ -82,11 +82,33 @@ public class SystemUi {
      * legacy flags（LAYOUT_FULLSCREEN|LAYOUT_STABLE）+ SHORT_EDGES + 主题底色。
      * 幂等，重复调用无副作用。
      */
+    /**
+     * 调试开关：真机复现「非全面屏（窗口被系统 fit 到状态栏下面）」用。
+     *
+     * adb shell am start -n com.polyglot/com.polyglot.FuruiActivity --ez no_edge true
+     *
+     * 打开后不设置 LAYOUT_FULLSCREEN / shortEdges，系统会把窗口整体 fit 到
+     * 状态栏与导航条之间——正是「挖孔非全面屏」机型上看到的形态。
+     */
+    public static volatile boolean sDebugNoEdge = false;
+
     private static void applyEdgeToEdge(Activity activity) {
         final Window window = activity.getWindow();
         if (window == null)
             return;
         final View decor = window.getDecorView();
+        if (sDebugNoEdge) {
+            decor.setSystemUiVisibility(View.SYSTEM_UI_FLAG_LAYOUT_STABLE);
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                WindowManager.LayoutParams lp = window.getAttributes();
+                lp.layoutInDisplayCutoutMode =
+                        WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_DEFAULT;
+                window.setAttributes(lp);
+            }
+            applyBarColors(window);
+            window.setNavigationBarColor(sLastBg);
+            return;
+        }
         decor.setSystemUiVisibility(View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
                 | View.SYSTEM_UI_FLAG_LAYOUT_STABLE);
         window.addFlags(WindowManager.LayoutParams.FLAG_DRAWS_SYSTEM_BAR_BACKGROUNDS);

@@ -18,23 +18,54 @@ ApplicationWindow {
     // Android 边到边安全区（dp，由 Java 侧回传）：
     //  · top/bottom —— 纯状态栏高度 / 导航条（三键或手势）高度；
     //  · left/right —— 横屏挖孔左右安全区，竖屏与非挖孔屏恒为 0。
-    // QML 只补这几条「系统没让出」的边，内容因此可以画到状态栏/挖孔下面。
     readonly property int leftInset: Platform.leftInset
     readonly property int topInset: Platform.topInset
     readonly property int rightInset: Platform.rightInset
     readonly property int bottomInset: Platform.bottomInset
-    // 报头专用：状态栏 inset 打个小折（本机 ROM 状态栏偏高，原样让位显得头顶空旷），
-    // 仅用于各页报头的定位，正文/底栏仍用完整 topInset。
-    readonly property int headerInset: Math.max(0, win.topInset - Theme.px(8))
 
     // Qt 6.11 的 Android 平台插件会把渲染面整体下移一段（状态栏高度，某些
     // 启动路径下还会叠加挖孔/导航条），但 win.height 仍是整窗高度。
-    // 真实下移量只能问 Qt 自己：contentItem.y 就是渲染面在窗口内的 y 偏移
-    // （本机实测两种启动路径分别为 40 与 96dp，Java 回传的 topInset 只有 40，
-    // 按 topInset 补偿时底栏会溢出屏幕被裁）。取两者较大值，insets 只算一次。
+    // 真实下移量只能问 Qt 自己：contentItem.y 就是渲染面在窗口内的 y 偏移。
     readonly property int androidShift: Qt.platform.os === "android"
-        ? Math.max(win.topInset, Math.round(win.contentItem.y))
+        ? Math.round(win.contentItem.y)
         : 0
+
+    // 渲染面在「屏幕」坐标系里的上下边（dp）。contentItem.y 只是窗口内偏移，
+    // 挖孔非全面屏机型窗口本身就被系统 fit 到了状态栏下面，必须再加上窗口在
+    // 屏幕上的位置。窗口位置取两个来源的较大值：
+    //   · Platform.surfaceTop —— Java 用 getLocationOnScreen 实测（准，但 JNI 失败时为 0）；
+    //   · Screen.height - win.height - bottomInset —— 按「窗口底边贴住导航条」推算。
+    readonly property int rootTop: Qt.platform.os === "android"
+        ? Math.max(Platform.surfaceTop + Math.round(win.contentItem.y),
+                   Screen.height - win.height - win.bottomInset)
+        : 0
+    readonly property int rootBottom: Qt.platform.os === "android"
+        ? win.rootTop + Math.round(win.contentItem.height) : 0
+
+    // 真正需要 QML 让位的量 = 系统栏区域与渲染面的重叠部分。
+    //   · 边到边（内容画到状态栏下）：padTop = 状态栏高度，padBottom = 导航条高度；
+    //   · 被系统 fit（非全面屏）：渲染面已经在状态栏下方 / 导航条上方，两者都是 0。
+    // 早期直接拿 topInset / bottomInset 当让位量，在 fit 机型上等于让了两遍，
+    // 表现为顶部多一条状态栏高的空白、底栏按钮整体被抬高。
+    readonly property int padTop: Qt.platform.os === "android"
+        ? Math.max(0, win.topInset - win.rootTop) : 0
+    readonly property int padBottom: Qt.platform.os === "android"
+        ? Math.max(0, win.rootBottom - (Screen.height - win.bottomInset)) : 0
+
+    // 窗口（而非渲染面）顶边在屏幕上的 y。
+    //   · 边到边：窗口顶在屏幕 0，rootTop == androidShift，这里得 0；
+    //   · 被系统 fit（非全面屏）：窗口顶被压到状态栏下面，rootTop 就是那个位移，
+    //     androidShift 为 0，这里等于窗口顶的位置。
+    readonly property int surfaceTopOffset: Qt.platform.os === "android"
+        ? Math.max(0, win.rootTop - win.androidShift) : 0
+
+    // 报头专用：报头本身用 topMargin: -androidShift 抵到了窗口顶，所以它顶边在
+    // 屏幕上的位置就是 surfaceTopOffset，只需再让出「状态栏底到窗口顶」的差额。
+    // 早期写成 padTop + androidShift：padTop 在一加这类 contentItem.y 远大于
+    // topInset 的机型上恒为 0，而 shift(96) 被整段算进让位量，报头字标被推到
+    // 屏幕 107dp 处（状态栏才 40dp），头顶一大块空白。打 8dp 折仍保留。
+    readonly property int headerInset: Math.max(0,
+        win.topInset - win.surfaceTopOffset - Theme.px(8))
 
     width: 1180
     height: 780
@@ -971,7 +1002,7 @@ ApplicationWindow {
         y: win.height - navBar.height - win.androidShift
         anchors.left: parent.left
         anchors.right: parent.right
-        height: Theme.navBarHeight + win.bottomInset
+        height: Theme.navBarHeight + win.padBottom
         visible: !win.videoFullscreen
         color: Theme.surface
         border.width: 1
@@ -1239,8 +1270,12 @@ ApplicationWindow {
             return
         console.log("[geom] " + tag
                     + " win=" + win.width + "x" + win.height
-                    + " topInset=" + win.topInset + " bottomInset=" + win.bottomInset
-                    + " ciY=" + win.contentItem.y + " shift=" + win.androidShift
+                    + " insets=" + win.topInset + "/" + win.bottomInset
+                    + " ciY=" + win.contentItem.y
+                    + " rootTop=" + win.rootTop + " rootBot=" + win.rootBottom
+                    + " screen=" + Screen.width + "x" + Screen.height
+                    + " pad=" + win.padTop + "/" + win.padBottom
+                    + " headerInset=" + win.headerInset
                     + " navBar=" + navBar.y + "+" + navBar.height)
     }
     Timer {
@@ -1255,6 +1290,10 @@ ApplicationWindow {
                 Platform.refreshInsets()
             else
                 geomHeal.stop()
+            // 刚起来和窗口 settle 之后各打一条几何日志：contentItem.y / 表面偏移
+            // 要等窗口就绪才有值，只靠 insetsChanged 那一枪经常打在 settle 之前。
+            if (tick === 1 || tick === 4)
+                win.logGeom("tick" + tick)
         }
     }
     Connections {

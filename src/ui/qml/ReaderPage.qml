@@ -792,7 +792,7 @@ Item {
         anchors.bottom: parent.bottom
         anchors.left: parent.left
         anchors.right: parent.right
-        height: Theme.px(56) + win.bottomInset
+        height: Theme.px(56) + win.padBottom
         color: Theme.surface
         border.width: 1
         border.color: Theme.line

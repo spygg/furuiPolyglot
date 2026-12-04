@@ -301,20 +301,27 @@ void PlatformBridge::applyInsets(quint64 gen)
 {
     if (gen != m_insetGen)
         return;
-    // 表面被 ROM 下移的那截，底部必须补同等 inset 收回来（福瑞音乐同款），
-    // 否则按整窗高度定位的底栏溢出屏幕被裁。
+    // bottom inset 只反映系统导航条/手势条占用（Java WindowInsets 原样上报）。
+    //
+    // 不能再用 Android 内容层偏移（m_surfaceOffsetTop/Left，即窗口被系统
+    // fit 到状态栏/挖孔之下时 android.R.id.content 的 getLocationOnScreen）
+    // 去抬高 bottom / left：那个偏移不是系统导航条占用，并进去会让底部导航
+    // 多留一截。它单独作为 surfaceTop 暴露给 QML，由 QML 判断「Qt 表面是不是
+    // 已经落在系统栏里面了」，据此决定还要不要自己让位。
     int bottom = m_pendingBottom;
-    if (m_surfaceOffsetTop > 1.0)
-        bottom = qMax(bottom, int(qCeil(m_surfaceOffsetTop)));
     int left = m_pendingLeft;
-    if (m_surfaceOffsetLeft > 1.0)
-        left = qMax(left, int(qCeil(m_surfaceOffsetLeft)));
 
     bool changed = false;
     if (m_leftInset != left)         { m_leftInset = left;         changed = true; }
     if (m_topInset != m_pendingTop)  { m_topInset = m_pendingTop;  changed = true; }
     if (m_rightInset != m_pendingRight) { m_rightInset = m_pendingRight; changed = true; }
     if (m_bottomInset != bottom)     { m_bottomInset = bottom;     changed = true; }
+    // 表面偏移本身变化（启动竞态 / 旋转 / 输入法）也要通知 QML，否则 padTop
+    // 还是按上一轮的偏移算的，边界机型上会多让或少让一截。
+    if (m_emittedSurfaceTop != surfaceTop()) {
+        m_emittedSurfaceTop = surfaceTop();
+        changed = true;
+    }
     if (changed) {
         qInfo().noquote() << QStringLiteral("[platform] 安全区 left=%1 top=%2 right=%3 bottom=%4 dp (表面偏移 %5/%6)")
                                  .arg(m_leftInset).arg(m_topInset)

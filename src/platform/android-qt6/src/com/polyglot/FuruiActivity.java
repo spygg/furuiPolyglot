@@ -26,6 +26,9 @@ public class FuruiActivity extends QtActivity {
 
     @Override
     public void onCreate(Bundle savedInstanceState) {
+        // 排障用：--ez no_edge true 强制走「非全面屏」窗口形态（系统把窗口 fit 到系统栏之间）
+        SystemUi.sDebugNoEdge = getIntent() != null
+                && getIntent().getBooleanExtra("no_edge", false);
         // 必须早于 super.onCreate()：Qt 在那里面就要读窗口尺寸建 surface。
         SystemUi.prepare(this);
         super.onCreate(savedInstanceState);
