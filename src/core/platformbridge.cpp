@@ -106,6 +106,7 @@ constexpr const char *kAudioClass = "com/polyglot/AudioFocusHelper";
 constexpr const char *kSystemUiClass = "com/polyglot/SystemUi";
 constexpr const char *kBookPickerClass = "com/polyglot/BookPicker";
 constexpr const char *kPlaybackClass = "com/polyglot/PlaybackService";
+constexpr const char *kUpdateClass = "com/polyglot/UpdateService";
 
 } // namespace
 #endif
@@ -413,6 +414,54 @@ void PlatformBridge::stopBackgroundPlayback()
                                        "(Landroid/content/Context;)V", context.object());
     if (env.checkAndClearExceptions())
         qWarning() << "[media] 停止播放前台服务失败";
+#endif
+}
+
+void PlatformBridge::beginUpdateKeepAlive(const QString &text, int percent)
+{
+#ifdef Q_OS_ANDROID
+    const QJniObject context = QNativeInterface::QAndroidApplication::context();
+    if (!context.isValid())
+        return;
+    const QJniObject jText = QJniObject::fromString(text);
+    QJniEnvironment env;
+    QJniObject::callStaticMethod<void>(kUpdateClass, "start",
+                                       "(Landroid/content/Context;Ljava/lang/String;I)V",
+                                       context.object(), jText.object(), jint(percent));
+    if (env.checkAndClearExceptions())
+        qWarning() << "[update] 启动下载前台服务失败";
+#else
+    Q_UNUSED(text)
+    Q_UNUSED(percent)
+#endif
+}
+
+void PlatformBridge::updateUpdateKeepAlive(const QString &text, int percent)
+{
+#ifdef Q_OS_ANDROID
+    const QJniObject jText = QJniObject::fromString(text);
+    QJniEnvironment env;
+    QJniObject::callStaticMethod<void>(kUpdateClass, "setStatus",
+                                       "(Ljava/lang/String;I)V", jText.object(), jint(percent));
+    if (env.checkAndClearExceptions())
+        qWarning() << "[update] 更新下载通知失败";
+#else
+    Q_UNUSED(text)
+    Q_UNUSED(percent)
+#endif
+}
+
+void PlatformBridge::endUpdateKeepAlive()
+{
+#ifdef Q_OS_ANDROID
+    const QJniObject context = QNativeInterface::QAndroidApplication::context();
+    if (!context.isValid())
+        return;
+    QJniEnvironment env;
+    QJniObject::callStaticMethod<void>(kUpdateClass, "stop",
+                                       "(Landroid/content/Context;)V", context.object());
+    if (env.checkAndClearExceptions())
+        qWarning() << "[update] 停止下载前台服务失败";
 #endif
 }
 

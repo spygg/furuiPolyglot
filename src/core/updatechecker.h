@@ -141,11 +141,26 @@ private:
     QStringList downloadCandidates(const QString &version) const;
     void probeAndDownload(const QStringList &candidates, quint64 gen);
     void startDownload(const QString &urlString, quint64 gen);
+    // resume=true：换线路/重试时沿用当前 QSaveFile 与 m_downloadOffset，
+    // 用 Range 从断点续传（各线路返回的是同一份资产，拼起来再由 SHA-256 兜底）
+    void resumeDownloadOnCandidate(const QString &urlString, quint64 gen);
     void downloadChunk(quint64 gen);
     void onChunkReply(const HttpClient::Reply &reply, quint64 gen);
     void finishDownloadOk(quint64 gen);
     void downloadNextCandidate();
     QString targetPath() const;
+
+    // —— 后台保活 / 断点重试 ——
+    // 前后台变化：切后台不取消；回前台把停住的分块补上
+    void onApplicationStateChanged(Qt::ApplicationState state);
+    // 分块请求失败后原地重试（同一条线路、同一个 offset），重试耗尽才换线路
+    void scheduleChunkRetry(quint64 gen, const QString &why);
+    // 后台被系统挂起导致停滞：保持 m_attemptOut 与 offset，等回前台再续
+    void pauseChunk(const QString &why);
+    // 前台服务 + WakeLock（仅 Android，桌面空实现）
+    void startKeepAlive();
+    void updateKeepAliveProgress();
+    void stopKeepAlive();
 
     // 第二段：校验落盘文件（SHA-256 对照官方 digest，或退化为结构与大小校验）
     void beginVerify(const QString &path, quint64 gen);
@@ -173,6 +188,16 @@ private:
     std::shared_ptr<QSaveFile> m_attemptOut;
     QString m_attemptPath;
     qint64 m_downloadOffset = 0;
+    // 当前分块请求是否在途：回前台续传 / 重试定时器都要先看它，避免并发两块
+    // 同时写同一个 QSaveFile（顺序错乱会直接毁包）
+    bool m_chunkInFlight = false;
+    // 同一线路原地重试计数（成功一块就清零），耗尽才换线路
+    int m_chunkRetries = 0;
+    // 后台停滞：已暂停、等回前台继传。进度与半成品都保留
+    bool m_paused = false;
+    bool m_appActive = true;
+    // 前台服务/WakeLock 是否已持有（避免重复 start/stop）
+    bool m_keepAlive = false;
     bool m_checking = false;
     bool m_downloading = false;
     bool m_verifying = false;

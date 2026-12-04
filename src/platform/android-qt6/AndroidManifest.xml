@@ -15,6 +15,9 @@
          (targetSdk 34) requires the typed FOREGROUND_SERVICE_MEDIA_PLAYBACK. -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
+    <!-- 升级包下载期间的前台服务：dataSync 类型（Android 14 / targetSdk 34 必须
+         在清单声明对应类型权限，否则 startForeground 直接抛异常）。 -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <!-- 在线升级：拉起系统安装器装更新 APK（Android 8+ 需声明并在设置里授权）。 -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
@@ -86,6 +89,13 @@
             android:name="com.polyglot.PlaybackService"
             android:exported="false"
             android:foregroundServiceType="mediaPlayback" />
+
+        <!-- 升级下载前台服务：切后台/锁屏时不让系统冻结进程与网络，配合
+             PARTIAL_WAKE_LOCK 保证分块下载能连续跑完；结束/取消即 stopSelf。 -->
+        <service
+            android:name="com.polyglot.UpdateService"
+            android:exported="false"
+            android:foregroundServiceType="dataSync" />
 
         <provider
             android:name="androidx.core.content.FileProvider"

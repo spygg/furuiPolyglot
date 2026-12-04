@@ -43,6 +43,12 @@ public:
     Q_INVOKABLE void startBackgroundPlayback(const QString &title, const QString &subtitle);
     Q_INVOKABLE void updateBackgroundPlayback(bool playing, qint64 positionMs);
     Q_INVOKABLE void stopBackgroundPlayback();
+    // 升级包下载前后台保活：前台服务（dataSync 类型）+ PARTIAL_WAKE_LOCK。
+    // 切后台/锁屏时系统不再冻结进程与网络，分块下载能连续跑完；结束/失败/取消
+    // 必须调 endUpdateKeepAlive()，否则通知会一直挂着。桌面端空实现。
+    void beginUpdateKeepAlive(const QString &text, int percent);
+    void updateUpdateKeepAlive(const QString &text, int percent);
+    void endUpdateKeepAlive();
     // light=true 表示浅色主题（状态栏用深色图标）；argb 是挖孔区域底色，
     // 由调用方传 QML 报头色（Theme.surface），保证无缝且随主题切换。
     Q_INVOKABLE void setLightSystemBars(bool light, unsigned int argb = 0xFFFFFFFF);

@@ -17,6 +17,7 @@
 #include "updatechecker.h"
 
 #include "logger.h"
+#include "platformbridge.h"
 #include "version.h"
 
 #include <QClipboard>
@@ -59,6 +60,10 @@ constexpr int kProbeTimeoutMs = 6000;
 // Range 分块大小与单块超时：每块是一次独立的 HttpClient 请求，超时兼当「空闲判死」
 constexpr qint64 kChunkSize = 1 << 20;
 constexpr int kChunkTimeoutMs = 20000;
+// 同一线路原地续传重试次数（不含首次）与退避基数：切后台被冻结、Wi-Fi 瞬断
+// 这类瞬时失败先自己扛，扛不住才换镜像（换镜像不会再丢已下载字节）。
+constexpr int kChunkMaxRetries = 2;
+constexpr int kChunkRetryBackoffMs = 600;
 // 第一个合法清单到手后再等多久收其它节点：几个地址并行发，回包时间差通常不到 1s，
 // 不等的话只能干等最慢的一条超时（8s），全等齐又没必要
 constexpr int kGraceMs = 1500;
@@ -521,6 +526,13 @@ UpdateChecker *UpdateChecker::instance()
 UpdateChecker::UpdateChecker(QObject *parent)
     : QObject(parent)
 {
+    // 前后台切换只在这里被「看见」：切后台不取消下载，只是别把停滞当线路坏；
+    // 回到前台若正停着（后台被冻结导致分块超时），立刻把当前块补发出去。
+    if (auto *app = qobject_cast<QGuiApplication *>(QCoreApplication::instance())) {
+        m_appActive = app->applicationState() == Qt::ApplicationActive;
+        connect(app, &QGuiApplication::applicationStateChanged, this,
+                &UpdateChecker::onApplicationStateChanged);
+    }
 }
 
 QString UpdateChecker::localVersion() const
@@ -907,8 +919,30 @@ void UpdateChecker::startDownload(const QString &urlString, quint64 gen)
     m_downloadedBytes = 0;
     // 换线路重试时必须清掉上一条线路留下的总大小，否则进度会沿用旧值。
     m_totalBytes = m_expectedSize;
+    m_chunkRetries = 0;
+    m_paused = false;
+    m_chunkInFlight = false;
+
+    // 从这里起挂前台服务 + WakeLock：用户点完下载很可能立刻切后台/锁屏，
+    // 没有前台服务会被 ColorOS 之类直接冻结（分块超时→误判线路坏→丢进度）。
+    startKeepAlive();
 
     qInfo().noquote() << QStringLiteral("[update] 开始下载 %1 → %2").arg(urlString, path);
+    setStage(QStringLiteral("downloading"));
+    emit stateChanged();
+    downloadChunk(gen);
+}
+
+// 换线路/原地重试：复用同一个 QSaveFile 与 m_downloadOffset，从断点续传。
+// 各线路返回的是同一份 GitHub 资产，拼起来再由 SHA-256 兜底；比整包重下省得多。
+void UpdateChecker::resumeDownloadOnCandidate(const QString &urlString, quint64 gen)
+{
+    if (gen != m_gen || !m_attemptOut || m_paused)
+        return;
+    qInfo().noquote()
+        << QStringLiteral("[update] 续传：换到 %1（从 %2 字节处继续）")
+               .arg(urlString)
+               .arg(m_downloadOffset);
     setStage(QStringLiteral("downloading"));
     emit stateChanged();
     downloadChunk(gen);
@@ -917,6 +951,12 @@ void UpdateChecker::startDownload(const QString &urlString, quint64 gen)
 void UpdateChecker::downloadChunk(quint64 gen)
 {
     if (gen != m_gen || !m_attemptOut)
+        return;
+    // 后台停滞中：等回前台再发（onApplicationStateChanged 会叫醒）
+    if (m_paused)
+        return;
+    // 已有分块在途：重试定时器与「回前台续传」可能撞在一起，只认一条
+    if (m_chunkInFlight)
         return;
     if (m_queue.isEmpty() || m_queueIndex >= m_queue.size()) {
         finishDownloadOk(gen);
@@ -929,9 +969,13 @@ void UpdateChecker::downloadChunk(quint64 gen)
                              .arg(m_downloadOffset)
                              .arg(m_downloadOffset + kChunkSize - 1)
                              .toUtf8());
+    m_chunkInFlight = true;
     HttpClient::instance()->get(
         urlString, headers,
-        [this, gen](const HttpClient::Reply &r) { onChunkReply(r, gen); },
+        [this, gen](const HttpClient::Reply &r) {
+            m_chunkInFlight = false;
+            onChunkReply(r, gen);
+        },
         kChunkTimeoutMs);
 }
 
@@ -941,15 +985,23 @@ void UpdateChecker::onChunkReply(const HttpClient::Reply &r, quint64 gen)
         return; // 已被取消/重新下载作废，半成品交给 targetPath 的清理逻辑
     auto out = m_attemptOut;
 
+    // 换线路时不再销毁半成品：各线路服务的是同一份资产，保留 offset 续传即可
+    // （原先这里是 m_attemptOut.reset()，重试一次就把几十 MB 进度全丢掉）
     auto nextCandidate = [this]() {
-        m_attemptOut.reset();
+        m_chunkRetries = 0;
         downloadNextCandidate();
     };
 
     if (!r.error.isEmpty()) {
-        qWarning().noquote() << QStringLiteral("[update] 下载失败：%1，尝试下一条线路")
-                                    .arg(r.error);
-        nextCandidate();
+#ifdef Q_OS_ANDROID
+        // 切后台被系统冻结/限速时，分块超时说明不了线路好坏：保住断点等回前台，
+        // 不要在这里消耗镜像（否则镜像用尽 → failed，且进度全丢）
+        if (!m_appActive) {
+            pauseChunk(r.error);
+            return;
+        }
+#endif
+        scheduleChunkRetry(gen, r.error);
         return;
     }
 
@@ -966,10 +1018,12 @@ void UpdateChecker::onChunkReply(const HttpClient::Reply &r, quint64 gen)
         }
         m_downloadOffset += r.body.size();
         m_downloadedBytes = m_downloadOffset;
+        m_chunkRetries = 0;   // 这一块成功，重试计数清零
         if (m_totalBytes <= 0)
             m_totalBytes = totalFromContentRange(r.headers);
         if (m_totalBytes > 0)
             m_progress = int(qMin<qint64>(100, m_downloadOffset * 100 / m_totalBytes));
+        updateKeepAliveProgress();
         emit stateChanged();
 
         const bool finalChunk = r.body.size() < int(kChunkSize)
@@ -994,6 +1048,7 @@ void UpdateChecker::onChunkReply(const HttpClient::Reply &r, quint64 gen)
             }
             m_downloadOffset += r.body.size();
             m_downloadedBytes = m_downloadOffset;
+            m_chunkRetries = 0;
             bool lenOk = false;
             const qint64 total =
                 r.headers.value(QStringLiteral("content-length")).toString().toLongLong(&lenOk);
@@ -1045,17 +1100,121 @@ void UpdateChecker::downloadNextCandidate()
 {
     if (m_queueIndex + 1 < m_queue.size()) {
         ++m_queueIndex;
-        m_progress = -1;
+        // 不清进度：换线路是续传，进度条按已下载字节继续（原来这里置 -1 且重置 offset）
+        if (m_totalBytes > 0 && m_downloadOffset > 0)
+            m_progress = int(qMin<qint64>(100, m_downloadOffset * 100 / m_totalBytes));
         emit stateChanged();
-        startDownload(m_queue.at(m_queueIndex), m_gen);
+        resumeDownloadOnCandidate(m_queue.at(m_queueIndex), m_gen);
         return;
     }
+    stopKeepAlive();
     m_downloading = false;
     m_progress = 0;
     m_downloadedPath.clear();
     setStage(QStringLiteral("failed"));
     emit stateChanged();
     emit downloadFailed(QStringLiteral("所有下载线路均失败，请检查网络后重试"));
+}
+
+// —— 后台保活 / 断点重试 ——
+
+void UpdateChecker::onApplicationStateChanged(Qt::ApplicationState state)
+{
+    const bool active = state == Qt::ApplicationActive;
+    if (active == m_appActive)
+        return;
+    m_appActive = active;
+    if (!active) {
+        // 切后台不取消下载：前台服务 + WakeLock 继续跑，只是别把「被冻结导致的
+        // 超时」当线路坏 —— 真失败了会停在 pauseChunk 等回前台
+        qInfo().noquote() << QStringLiteral("[update] 应用进入后台，下载继续（已下载 %1 字节）")
+                                 .arg(m_downloadOffset);
+        return;
+    }
+    if (!m_paused || !m_downloading || !m_attemptOut)
+        return;
+    m_paused = false;
+    m_chunkRetries = 0;
+    qInfo().noquote() << QStringLiteral("[update] 回到前台，从 %1 字节处继续下载")
+                             .arg(m_downloadOffset);
+    startKeepAlive();   // pauseChunk 时收了，这里重新挂上
+    downloadChunk(m_gen);
+}
+
+void UpdateChecker::pauseChunk(const QString &why)
+{
+    if (m_paused)
+        return;
+    m_paused = true;
+    // 停下来等前台就别再占着 WakeLock/前台服务了，否则搁一整晚会白耗电；
+    // 回前台时 startKeepAlive() 会重新挂上。
+    stopKeepAlive();
+    qWarning().noquote()
+        << QStringLiteral("[update] 后台停滞：%1；已下载 %2 字节，等回到前台继续")
+               .arg(why)
+               .arg(m_downloadOffset);
+}
+
+void UpdateChecker::scheduleChunkRetry(quint64 gen, const QString &why)
+{
+    if (m_chunkRetries >= kChunkMaxRetries) {
+        qWarning().noquote()
+            << QStringLiteral("[update] 当前线路重试 %1 次仍失败：%2，换下一条线路（续传）")
+                   .arg(kChunkMaxRetries)
+                   .arg(why);
+        m_chunkRetries = 0;
+        downloadNextCandidate();
+        return;
+    }
+    ++m_chunkRetries;
+    const int delay = kChunkRetryBackoffMs * m_chunkRetries;
+    qWarning().noquote()
+        << QStringLiteral("[update] 分块失败：%1，%2ms 后续传重试（%3/%4）")
+               .arg(why)
+               .arg(delay)
+               .arg(m_chunkRetries)
+               .arg(kChunkMaxRetries);
+    QTimer::singleShot(delay, this, [this, gen] {
+        // 期间可能被取消 / 重新下载 / 又切回后台
+        if (gen != m_gen || m_paused || m_chunkInFlight)
+            return;
+        downloadChunk(gen);
+    });
+}
+
+void UpdateChecker::startKeepAlive()
+{
+    if (m_keepAlive)
+        return;
+    m_keepAlive = true;
+    const QString text = QStringLiteral("已下载 %1 MB")
+                             .arg(QString::number(m_downloadedBytes / 1048576.0, 'f', 1));
+    qInfo().noquote() << QStringLiteral("[update] 开启下载保活（前台服务 + WakeLock）");
+    PlatformBridge::instance()->beginUpdateKeepAlive(text, m_progress);
+}
+
+void UpdateChecker::updateKeepAliveProgress()
+{
+    if (!m_keepAlive)
+        return;
+    const QString text =
+        m_totalBytes > 0
+            ? QStringLiteral("已下载 %1 / %2 MB（%3%）")
+                  .arg(QString::number(m_downloadedBytes / 1048576.0, 'f', 1),
+                       QString::number(m_totalBytes / 1048576.0, 'f', 1))
+                  .arg(qMax(0, m_progress))
+            : QStringLiteral("已下载 %1 MB")
+                  .arg(QString::number(m_downloadedBytes / 1048576.0, 'f', 1));
+    PlatformBridge::instance()->updateUpdateKeepAlive(text, m_progress);
+}
+
+void UpdateChecker::stopKeepAlive()
+{
+    if (!m_keepAlive)
+        return;
+    m_keepAlive = false;
+    qInfo() << "[update] 关闭下载保活（前台服务 + WakeLock）";
+    PlatformBridge::instance()->endUpdateKeepAlive();
 }
 
 QString UpdateChecker::targetPath() const
@@ -1193,6 +1352,8 @@ void UpdateChecker::finishVerify(QString path, bool ok, const QString &why)
 {
     m_verifying = false;
     m_pendingPath.clear();
+    // 下载 + 校验整段结束，收掉前台服务与 WakeLock（失败同样要收）
+    stopKeepAlive();
 
     if (!ok) {
         m_verifyProgress = -1;
@@ -1275,7 +1436,12 @@ void UpdateChecker::downloadUpdate()
     ++m_gen;
     m_attemptOut.reset();   // 作废在途分块，半成品交给 targetPath 清理
     m_verifying = false;    // 旧校验的迟到回调由 gen 闸门丢弃
+    // 新一轮下载：在途分块/重试/暂停状态全部归零（旧回调由 gen 闸门丢弃）
+    m_chunkInFlight = false;
+    m_chunkRetries = 0;
+    m_paused = false;
     qInfo().noquote() << QStringLiteral("[update] 用户触发下载/重新下载，作废旧请求");
+    stopKeepAlive();        // 上一轮可能还挂着前台服务，先收掉再重开
     m_downloading = true;
     m_verifying = false;
     m_progress = -1;
@@ -1299,6 +1465,11 @@ void UpdateChecker::cancelDownload()
 {
     ++m_gen;
     m_attemptOut.reset();
+    // 取消是唯一真正「丢弃半成品」的入口：前台服务与重试状态一并收掉
+    m_chunkInFlight = false;
+    m_chunkRetries = 0;
+    m_paused = false;
+    stopKeepAlive();
     if (!m_downloading && !m_verifying)
         return;
     m_downloading = false;
