@@ -52,6 +52,8 @@ public class SystemUi {
     private static WeakReference<Activity> sActivity = new WeakReference<>(null);
     /** 已挂监听器的 decorView：Activity 重建后要重新挂，否则新窗口的 insets 永远不上报。 */
     private static WeakReference<View> sWatchedDecor = new WeakReference<>(null);
+    /** QML 视频全屏状态：守卫线程按这个模式重刷窗口属性，防止 Qt 把 immersive 改回去。 */
+    private static volatile boolean sVideoFullscreen = false;
     /**
      * 最近一次 C++ 下发的系统栏底色（挖孔区域/状态栏背景，与 QML 报头同色）。
      * onWindowFocusChanged / onPostResume 会反复走 setup()，必须重刷这个值；
@@ -124,6 +126,84 @@ public class SystemUi {
         window.setNavigationBarColor(Color.TRANSPARENT);
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q)
             window.setNavigationBarContrastEnforced(false);
+        restoreBars(window);
+    }
+
+    /** 退出视频全屏：把系统栏和非全屏的 decor 布局模式恢复回去。 */
+    private static void restoreBars(Window window) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R || window == null)
+            return;
+        window.setDecorFitsSystemWindows(true);
+        WindowInsetsController controller = window.getInsetsController();
+        if (controller == null)
+            return;
+        controller.show(WindowInsets.Type.statusBars() | WindowInsets.Type.navigationBars());
+        controller.setSystemBarsBehavior(WindowInsetsController.BEHAVIOR_SHOW_BARS_BY_SWIPE);
+    }
+
+    /** 守卫线程按当前模式重刷：Qt 会在 attach / 旋转后把沉浸式属性改回去。 */
+    private static void applyWindowMode(Activity activity) {
+        if (sVideoFullscreen)
+            applyVideoFullscreen(activity);
+        else
+            applyEdgeToEdge(activity);
+    }
+
+    /**
+     * QML 进入/退出视频全屏时调用。真正隐藏系统栏并让 Qt 表面铺到屏幕原点，
+     * 否则横屏挖孔机上窗口 frame 虽是全屏，android.R.id.content 仍被 ROM fit
+     * 到 (cutoutLeft, statusBarHeight)，视频舞台就少了一圈、居中后左右黑边。
+     */
+    public static void setVideoFullscreen(Context context, final boolean on) {
+        final Activity activity = resolveActivity(context);
+        if (activity == null)
+            return;
+        Log.i("FuruiSystemUi", "setVideoFullscreen: " + on);
+        sVideoFullscreen = on;
+        activity.runOnUiThread(new Runnable() {
+            @Override
+            public void run() {
+                applyWindowMode(activity);
+                armGuard(activity);
+            }
+        });
+    }
+
+    private static void applyVideoFullscreen(Activity activity) {
+        final Window window = activity.getWindow();
+        if (window == null)
+            return;
+        final View decor = window.getDecorView();
+        window.addFlags(WindowManager.LayoutParams.FLAG_DRAWS_SYSTEM_BAR_BACKGROUNDS);
+        window.clearFlags(WindowManager.LayoutParams.FLAG_TRANSLUCENT_STATUS
+                | WindowManager.LayoutParams.FLAG_TRANSLUCENT_NAVIGATION);
+        window.setStatusBarColor(Color.TRANSPARENT);
+        window.setNavigationBarColor(Color.TRANSPARENT);
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q)
+            window.setNavigationBarContrastEnforced(false);
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            WindowManager.LayoutParams lp = window.getAttributes();
+            lp.layoutInDisplayCutoutMode =
+                    WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES;
+            window.setAttributes(lp);
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            window.setDecorFitsSystemWindows(false);
+            WindowInsetsController controller = window.getInsetsController();
+            if (controller != null) {
+                controller.hide(WindowInsets.Type.statusBars()
+                        | WindowInsets.Type.navigationBars());
+                controller.setSystemBarsBehavior(
+                        WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
+            }
+        } else {
+            decor.setSystemUiVisibility(View.SYSTEM_UI_FLAG_LAYOUT_STABLE
+                    | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
+                    | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
+                    | View.SYSTEM_UI_FLAG_FULLSCREEN
+                    | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
+                    | View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY);
+        }
     }
 
     /**
@@ -141,7 +221,7 @@ public class SystemUi {
             final Activity activity = sActivity.get();
             if (activity == null || sGuardRounds <= 0)
                 return;
-            applyEdgeToEdge(activity);
+            applyWindowMode(activity);
             sGuardRounds--;
             activity.getWindow().getDecorView().postDelayed(this, 300);
         }

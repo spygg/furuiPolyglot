@@ -29,6 +29,11 @@ ApplicationWindow {
     readonly property int androidShift: Qt.platform.os === "android"
         ? Math.round(win.contentItem.y)
         : 0
+    // 横屏挖孔机上 ROM 还会把 Qt 内容层整体右移一个挖孔宽度。
+    // 全屏要把内容层"拉回"屏幕原点，必须同时知道 x/y 两个方向的下移量。
+    readonly property int androidShiftLeft: Qt.platform.os === "android"
+        ? Math.round(win.contentItem.x)
+        : 0
 
     // 渲染面在「屏幕」坐标系里的上下边（dp）。contentItem.y 只是窗口内偏移，
     // 挖孔非全面屏机型窗口本身就被系统 fit 到了状态栏下面，必须再加上窗口在
@@ -162,6 +167,14 @@ ApplicationWindow {
     onCurrentTabChanged: {
         Settings.lastTab = currentTab
         win.videoFullscreen = false
+    }
+
+    // 视频全屏要连系统栏一起隐藏，并让 Qt 表面回到屏幕原点。
+    // 只靠 QML anchors 铺满 parent 不够：横屏挖孔机上 parent 本身被 ROM fit
+    // 到 (挖孔宽, 状态栏高)，视频会少一圈、居中后左右多出黑边。
+    onVideoFullscreenChanged: {
+        if (isAndroid && Platform)
+            Platform.setVideoFullscreen(win.videoFullscreen)
     }
 
     // 后台播放：隐藏窗口后 QML 引擎与 MediaPlayer 仍然存活，直播不断。
@@ -778,11 +791,16 @@ ApplicationWindow {
     Item {
         id: content
         anchors.top: win.videoFullscreen ? parent.top : header.bottom
+        // 只铺满 parent 不够：Qt 内容层本身被 ROM 下移/右移，parent.top/left
+        // 并不是屏幕原点。全屏时用负 margin 把内容层拉回屏幕 (0,0)。
+        anchors.topMargin: win.videoFullscreen && isAndroid ? -win.androidShift : 0
         anchors.bottom: win.videoFullscreen ? parent.bottom
                                             : (miniPlayer.visible ? miniPlayer.top : navBar.top)
         // 横屏挖孔避让：视频全屏时铺满整窗（黑底盖住挖孔），否则让出左右安全区。
         anchors.left: parent.left
-        anchors.leftMargin: win.videoFullscreen ? 0 : win.leftInset
+        anchors.leftMargin: win.videoFullscreen
+            ? (isAndroid ? -win.androidShiftLeft : 0)
+            : win.leftInset
         anchors.right: parent.right
         anchors.rightMargin: win.videoFullscreen ? 0 : win.rightInset
 
@@ -881,6 +899,11 @@ ApplicationWindow {
             PlayerBar {
                 id: playerBar
                 anchors.fill: parent
+                // 全屏铺到屏幕原点后，控件自己回避开孔区域。
+                anchors.leftMargin: win.videoFullscreen ? win.leftInset : 0
+                anchors.rightMargin: win.videoFullscreen ? win.rightInset : 0
+                anchors.topMargin: win.videoFullscreen ? win.topInset : 0
+                anchors.bottomMargin: win.videoFullscreen ? win.bottomInset : 0
                 playing: win.playing
                 isLive: win.mediaKind === "tv" || win.mediaKind === "radio"
                 title: win.mediaTitle

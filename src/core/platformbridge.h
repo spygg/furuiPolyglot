@@ -60,6 +60,9 @@ public:
     // 前台常亮：窗口可见期间保持屏幕常亮（FLAG_KEEP_SCREEN_ON）。
     // QML 在 activeChanged 时调用，切后台自动失效，无需 WakeLock/权限。
     Q_INVOKABLE void setKeepScreenOn(bool on);
+    // 视频全屏：隐藏系统栏并让 Qt 表面铺到屏幕原点（横屏挖孔机不留下巴/左边的白边）。
+    // 退出时恢复普通 edge-to-edge 布局与系统栏。
+    Q_INVOKABLE void setVideoFullscreen(bool on);
     // 打开系统文件选择器导入 txt/md；选完发 bookFilePicked(本地路径)。
     // 桌面端直接走 QML FileDialog，不经过这里。
     Q_INVOKABLE void pickBookFile();

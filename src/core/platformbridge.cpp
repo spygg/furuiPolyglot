@@ -543,6 +543,23 @@ void PlatformBridge::setKeepScreenOn(bool on)
 #endif
 }
 
+void PlatformBridge::setVideoFullscreen(bool on)
+{
+#ifdef Q_OS_ANDROID
+    const QJniObject context = QNativeInterface::QAndroidApplication::context();
+    if (!context.isValid())
+        return;
+    QJniEnvironment env;
+    QJniObject::callStaticMethod<void>(kSystemUiClass, "setVideoFullscreen",
+                                       "(Landroid/content/Context;Z)V",
+                                       context.object(), jboolean(on));
+    if (env.checkAndClearExceptions())
+        qWarning() << "[platform] setVideoFullscreen JNI 调用抛出异常";
+#else
+    Q_UNUSED(on)
+#endif
+}
+
 void PlatformBridge::pickBookFile()
 {
 #ifdef Q_OS_ANDROID
