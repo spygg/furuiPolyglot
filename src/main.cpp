@@ -23,6 +23,12 @@
 #include <QQmlContext>
 #include <QTimer>
 
+#ifdef Q_OS_ANDROID
+#include <QElapsedTimer>
+#include <QJniObject>
+#include <QtCore/qcoreapplication_platform.h>
+#endif
+
 #include <functional>
 #include <memory>
 
@@ -196,6 +202,34 @@ int main(int argc, char *argv[])
                          [platform, window, &theme] {
                              platform->applyWindowEffects(window, theme.isDark());
                          });
+#ifdef Q_OS_ANDROID
+        // 渲染看门狗：Qt 6.11 在 basic 渲染循环 + background_running 下，切后台时
+        // Android 会销毁 EGL surface；部分机型回到前台不再回调 surfaceCreated，
+        // Qt 每帧报 "Failed to start frame"，界面永远停在 splash、mCurrentFocus=null。
+        // 这里每秒主动请求一次重绘并统计真实帧；前台连续 8 秒无帧即整进程重启。
+        // 主动 update() 保证静态页面也会产生帧，不会误判。
+        auto lastFrame = std::make_shared<QElapsedTimer>();
+        lastFrame->start();
+        auto sawFrame = std::make_shared<bool>(false);
+        QObject::connect(window, &QQuickWindow::frameSwapped, window,
+                         [lastFrame, sawFrame] { lastFrame->restart(); *sawFrame = true; });
+        auto *renderWatchdog = new QTimer(window);
+        renderWatchdog->setInterval(1000);
+        QObject::connect(renderWatchdog, &QTimer::timeout, window, [window, lastFrame, sawFrame] {
+            if (QGuiApplication::applicationState() != Qt::ApplicationActive || !window->isVisible())
+                return;
+            window->update();
+            if (!*sawFrame || lastFrame->elapsed() < 8000)
+                return;
+            qWarning() << "[render] 前台连续 8 秒无帧，EGL 渲染面疑似丢失，重启应用自愈";
+            const QJniObject context = QNativeInterface::QAndroidApplication::context();
+            if (context.isValid())
+                QJniObject::callStaticMethod<void>(
+                        "com/polyglot/FuruiActivity", "restartApp",
+                        "(Landroid/content/Context;)V", context.object());
+        });
+        renderWatchdog->start();
+#endif
     }
 
     if (!initialTab.isEmpty())

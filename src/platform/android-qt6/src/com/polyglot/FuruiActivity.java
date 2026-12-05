@@ -1,6 +1,8 @@
 package com.polyglot;
 
 import android.Manifest;
+import android.app.PendingIntent;
+import android.content.Context;
 import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.os.Build;
@@ -23,6 +25,31 @@ import org.qtproject.qt.android.bindings.QtActivity;
  */
 public class FuruiActivity extends QtActivity {
     private static final String TAG = "FuruiActivity";
+
+    /**
+     * 渲染面丢失后的自愈：杀掉当前进程并重新拉起。
+     *
+     * Qt 6.11（QSG_RENDER_LOOP=basic + background_running）在部分机型上，切后台
+     * 时 Android 会销毁 EGL surface，回到前台却不再回调 surfaceCreated；Qt 仍认为
+     * 窗口可见，于是渲染线程每帧报 "Failed to start frame"，界面永远停在系统的
+     * splash 上，mCurrentFocus=null。Java 层等不来回调，只能整体重启一次进程。
+     *
+     * 只由 C++ 渲染看门狗调用：应用在前台且连续 8 秒没有任何帧。
+     */
+    public static void restartApp(Context context) {
+        try {
+            Intent intent = context.getPackageManager()
+                    .getLaunchIntentForPackage(context.getPackageName());
+            if (intent != null) {
+                intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+                PendingIntent pi = PendingIntent.getActivity(context, 0, intent,
+                        PendingIntent.FLAG_ONE_SHOT | PendingIntent.FLAG_IMMUTABLE);
+                pi.send();
+            }
+        } catch (Throwable ignored) {
+        }
+        android.os.Process.killProcess(android.os.Process.myPid());
+    }
 
     @Override
     public void onCreate(Bundle savedInstanceState) {

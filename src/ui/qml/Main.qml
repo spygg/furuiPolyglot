@@ -112,6 +112,12 @@ ApplicationWindow {
     // 缓冲（buffering/stalled）开始时刻：<5 秒的短卡看门狗抓不到，
     // 但媒体状态会切到 buffering，单独记一条持续时长。
     property double mediaBufferingStartMs: 0
+    // 直播被切断后自动重连的次数（连续失败上限见 liveRetryDelays，正常缓冲即清零）。
+    property int liveReconnects: 0
+    // 直播断流后的退避间隔：1.2s → 3s → 8s → 20s。
+    // 固定两次太短：家里 WiFi 抖一下、进隧道十几秒就会把额度用光，
+    // 网恢复了也不会自己接上，用户回来又得手动点。
+    readonly property var liveRetryDelays: [1200, 3000, 8000, 20000]
 
     function mediaStateName(s) {
         if (s === MediaPlayer.PlayingState) return "playing"
@@ -240,6 +246,34 @@ ApplicationWindow {
         startPlayback(url, channel, kind)
     }
 
+    // 直播断流的统一重连接口：按退避表排下一次，额度用尽才提示一次。
+    function scheduleLiveReconnect(reason) {
+        if (win.mediaUrl === "")
+            return
+        if (win.liveReconnects < win.liveRetryDelays.length) {
+            liveReconnect.interval = win.liveRetryDelays[win.liveReconnects]
+            ++win.liveReconnects
+            console.warn("[media] " + reason + "，第 " + win.liveReconnects
+                         + " 次自动重连（" + liveReconnect.interval + "ms 后）")
+            liveReconnect.restart()
+        } else if (win.liveReconnects === win.liveRetryDelays.length) {
+            ++win.liveReconnects
+            toast.show("直播已断开，请重新选择频道", "error")
+        }
+    }
+
+    // 真正的「重新起播」。QMediaPlayer::setSource 判等：URL 没变就直接返回，
+    // demuxer 不会重建；所以必须先置空再赋回。直播流在后台被系统停掉后
+    // mediaStatus 停在 endOfMedia，此时直接 play() 会让 FFmpeg 后端对不可
+    // seek 的 HLS 做重定位，报 "Demuxing failed -5 I/O error"（error=1）。
+    function reloadStream(url) {
+        if (!url)
+            return
+        player.source = ""
+        player.source = url
+        player.play()
+    }
+
     function startPlayback(url, channel, kind) {
         win.mediaUrl = url
         win.mediaTitle = channel.name || channel.title || ""
@@ -247,6 +281,7 @@ ApplicationWindow {
         win.mediaId = channel.id || ""
         win.videoMode = kind !== "radio" && kind !== "podcast"
         win.videoFullscreen = false
+        win.liveReconnects = 0
         win.mediaStallTicks = 0
         win.mediaStallStartMs = 0
         win.mediaBufferingStartMs = 0
@@ -291,13 +326,26 @@ ApplicationWindow {
             player.pause()
         } else if (win.mediaUrl !== "") {
             console.log("[media] user play")
-            player.play()
+            const s = player.mediaStatus
+            // 直播被后台停掉 / 源被切断后，mediaStatus 会停在 endOfMedia（或
+            // invalid / noMedia），这时 play() 会撞上 "Demuxing failed"；
+            // 只有重设 source 才是真正重新起播。
+            if (s === MediaPlayer.EndOfMedia || s === MediaPlayer.InvalidMedia
+                    || s === MediaPlayer.NoMedia) {
+                console.warn("[media] status=" + win.mediaStatusName(s) + "，重设 source 起播")
+                win.liveReconnects = 0
+                win.reloadStream(win.mediaUrl)
+            } else {
+                player.play()
+            }
         }
     }
 
     function stopPlayback() {
         console.log("[media] stop")
         player.stop()
+        win.liveReconnects = 0
+        liveReconnect.stop()
         win.mediaUrl = ""
         win.mediaTitle = ""
         win.mediaKind = ""
@@ -400,6 +448,17 @@ ApplicationWindow {
 
             if (mediaStatus === MediaPlayer.EndOfMedia && win.mediaKind === "video")
                 toast.show("视频已播放结束", "info")
+
+            // 直播（电视/广播）被系统或网络切断时，FFmpeg 后端报的是 endOfMedia
+            // 而不是 error；不自动接上，用户过一阵回来点播放就会撞 "Demuxing failed"。
+            if (mediaStatus === MediaPlayer.EndOfMedia
+                    && (win.mediaKind === "tv" || win.mediaKind === "radio")
+                    && win.mediaUrl !== "")
+                win.scheduleLiveReconnect("直播结束")
+            if (mediaStatus === MediaPlayer.BufferingMedia
+                    || mediaStatus === MediaPlayer.BufferedMedia)
+                win.liveReconnects = 0
+
             if (mediaStatus === MediaPlayer.InvalidMedia && win.mediaUrl) {
                 if (!win.tryNextMirror())
                     toast.show("无法播放该直播源，请稍后重试", "error")
@@ -412,8 +471,32 @@ ApplicationWindow {
                          + " url=" + win.mediaUrl + " mirror=" + win.mediaMirrorIndex)
             if (win.tryNextMirror())
                 return
-            if (errorString && errorString.length > 0)
-                toast.show("播放错误：" + errorString, "error")
+            // 单线路直播遇到一次解码/IO 抖动就弹失败太生硬：先按退避表自己重连，
+            // 仍不行再提示，且不把 "Demuxing failed" 这类底层英文直接甩给用户。
+            const live = win.mediaKind === "tv" || win.mediaKind === "radio"
+            if (live && win.liveReconnects < win.liveRetryDelays.length && win.mediaUrl !== "") {
+                win.scheduleLiveReconnect("播放错误")
+                return
+            }
+            let msg = errorString || ""
+            if (msg.indexOf("Demuxing") >= 0 || msg.indexOf("I/O") >= 0)
+                msg = "直播流已中断，请重新选择频道"
+            else if (msg.length === 0)
+                msg = "播放失败，请重试"
+            toast.show("播放错误：" + msg, "error")
+        }
+    }
+
+    // 直播断开后的自动接续：等 1.2 秒让后端彻底释放旧 demuxer，再重设 source。
+    Timer {
+        id: liveReconnect
+        interval: 1200
+        repeat: false
+        onTriggered: {
+            if (win.mediaUrl === "" || player.playbackState === MediaPlayer.PlayingState)
+                return
+            console.warn("[media] 自动重连直播：" + win.mediaUrl)
+            win.reloadStream(win.mediaUrl)
         }
     }
 
