@@ -281,7 +281,8 @@
       "url": "https://sk.cri.cn/frenchafrica.m3u8",
       "urls": [
         "https://sk.cri.cn/frenchafrica.m3u8",
-        "https://rfimonde-96k.ice.infomaniak.ch/rfimonde-96k.mp3"
+        "https://rfimonde32k.ice.infomaniak.ch/rfimonde-32.mp3",
+        "https://rfimonde64k.ice.infomaniak.ch/rfimonde-64.mp3"
       ]
     },
     {
@@ -297,9 +298,11 @@
     {
       "id": "rfi-monde",
       "name": "RFI Monde",
-      "desc": "法国国际广播 · 全球新闻",
-      "url": "https://rfimonde-96k.ice.infomaniak.ch/rfimonde-96k.mp3",
+      "desc": "法国国际广播 · 全球新闻（32 kbps 稳定线路）",
+      "url": "https://rfimonde32k.ice.infomaniak.ch/rfimonde-32.mp3",
       "urls": [
+        "https://rfimonde32k.ice.infomaniak.ch/rfimonde-32.mp3",
+        "https://rfimonde64k.ice.infomaniak.ch/rfimonde-64.mp3",
         "https://rfimonde-96k.ice.infomaniak.ch/rfimonde-96k.mp3",
         "https://rfiafrique64k.ice.infomaniak.ch/rfiafrique-64.mp3"
       ]
@@ -307,11 +310,39 @@
     {
       "id": "rfi-backup",
       "name": "RFI Afrique",
-      "desc": "非洲法语区新闻 · 64 kbps",
-      "url": "https://rfiafrique64k.ice.infomaniak.ch/rfiafrique-64.mp3",
+      "desc": "非洲法语区新闻 · 32 kbps 稳定线路",
+      "url": "https://rfiafrique32k.ice.infomaniak.ch/rfiafrique-32.mp3",
       "urls": [
+        "https://rfiafrique32k.ice.infomaniak.ch/rfiafrique-32.mp3",
         "https://rfiafrique64k.ice.infomaniak.ch/rfiafrique-64.mp3",
-        "https://rfimonde-96k.ice.infomaniak.ch/rfimonde-96k.mp3"
+        "https://rfimonde32k.ice.infomaniak.ch/rfimonde-32.mp3"
+      ]
+    },
+    {
+      "id": "bfm-radio",
+      "name": "BFM Radio",
+      "desc": "法语新闻台 · 24h/24",
+      "url": "https://audio.bfmtv.com/bfmradio_128.mp3",
+      "urls": [
+        "https://audio.bfmtv.com/bfmradio_128.mp3"
+      ]
+    },
+    {
+      "id": "europe1",
+      "name": "Europe 1",
+      "desc": "法国综合新闻 · 谈话与专访",
+      "url": "https://europe1.lmn.fm/europe1.mp3",
+      "urls": [
+        "https://europe1.lmn.fm/europe1.mp3"
+      ]
+    },
+    {
+      "id": "rmc",
+      "name": "RMC",
+      "desc": "法语体育与新闻谈话",
+      "url": "https://audio.bfmtv.com/rmcradio_128.mp3",
+      "urls": [
+        "https://audio.bfmtv.com/rmcradio_128.mp3"
       ]
     }
   ]

@@ -68,7 +68,7 @@ Item {
                     font.bold: true
                 }
                 Text {
-                    text: "CGTN 电台直播 · 支持后台收听"
+                    text: "法语电台直播 · 支持后台收听"
                     color: Theme.faintText
                     font.pixelSize: Theme.fontXs
                 }

@@ -607,6 +607,19 @@ ApplicationWindow {
 
     Connections {
         target: Platform
+        // 蓝牙音频设备接入/断开：Android 不会把已经建立的音频输出重路由到
+        // 新设备，必须重建播放流才能让声音切过去。只在播放中处理，起播时
+        // 系统自然会选择当前默认设备。
+        function onBtAudioChanged() {
+            const on = Platform.btAudioOn
+            console.log("[audio] 蓝牙音频设备" + (on ? "接入" : "断开"))
+            if (!win.playing || win.mediaUrl === "")
+                return
+            win.liveReconnects = 0
+            win.reloadStream(win.mediaUrl)
+            toast.show(on ? "已切换到蓝牙耳机播放" : "蓝牙已断开，已切回手机外放",
+                       on ? "success" : "info")
+        }
         // 其它应用开始放音 / 拔掉耳机：暂停（短暂丢失时记住状态，焦点回来续播）
         function onInterruption(transient) {
             if (win.playing) {
@@ -920,6 +933,31 @@ ApplicationWindow {
                 onFullscreenClicked: win.videoFullscreen = !win.videoFullscreen
                 opacity: stage.controlsVisible ? 1 : 0
                 Behavior on opacity { NumberAnimation { duration: 180 } }
+            }
+
+            // 全屏时系统栏被隐藏，右上角常显系统时钟；不受控件自动隐藏影响。
+            Timer {
+                id: stageClockTimer
+                interval: 1000
+                repeat: true
+                running: win.videoFullscreen
+                onTriggered: stageClock.text = Qt.formatTime(new Date(), "hh:mm")
+                onRunningChanged: if (running) stageClock.text = Qt.formatTime(new Date(), "hh:mm")
+            }
+
+            Text {
+                id: stageClock
+                anchors.right: parent.right
+                anchors.rightMargin: (win.videoFullscreen ? win.rightInset : 0) + Theme.spaceMd
+                anchors.top: parent.top
+                anchors.topMargin: (win.videoFullscreen ? win.topInset : 0) + Theme.px(8)
+                visible: win.videoFullscreen
+                text: Qt.formatTime(new Date(), "hh:mm")
+                color: "white"
+                font.pixelSize: Theme.fontLg
+                font.bold: true
+                style: Text.Outline
+                styleColor: "#99000000"
             }
 
             Text {

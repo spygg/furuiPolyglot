@@ -35,7 +35,8 @@ Rectangle {
         RowLayout {
             anchors.fill: parent
             anchors.leftMargin: Theme.spaceSm
-            anchors.rightMargin: Theme.spaceMd
+            // 全屏时右上角常显系统时钟，标题为其留出空间避免重叠。
+            anchors.rightMargin: win.videoFullscreen ? Theme.px(96) : Theme.spaceMd
             spacing: Theme.spaceSm
 
             Icon {

@@ -21,6 +21,8 @@ class PlatformBridge : public QObject
     Q_PROPERTY(int bottomInset READ bottomInset NOTIFY insetsChanged)
     Q_PROPERTY(bool isAndroid READ isAndroid CONSTANT)
     Q_PROPERTY(bool ducked READ ducked NOTIFY duckedChanged)
+    // 蓝牙音频输出设备是否接入（A2DP/BLE 耳机/蓝牙音箱）。QML 监听变化后重建音频流。
+    Q_PROPERTY(bool btAudioOn READ btAudioOn NOTIFY btAudioChanged)
     // Qt 渲染面（android.R.id.content 里的 Qt 表面）在**屏幕**坐标系里的 y 偏移（dp）。
     // 0 = 窗口铺到了屏幕顶端（边到边）；等于状态栏高度 = 窗口被系统 fit 到了
     // 状态栏下面（挖孔非全面屏机型）。QML 用它算「还需要自己让多少」。
@@ -36,6 +38,7 @@ public:
     int bottomInset() const { return m_bottomInset; }
     bool isAndroid() const;
     bool ducked() const { return m_ducked; }
+    bool btAudioOn() const { return m_btAudioOn; }
     int surfaceTop() const { return int(qRound(m_surfaceOffsetTop)); }
 
     // Called from main() once the engine is up; registers JNI natives.
@@ -85,6 +88,7 @@ signals:
     void interruption(bool transient);
     void resumeRequested();
     void duckedChanged();
+    void btAudioChanged();
     void insetsChanged();
     // 系统文件选择器选完文件（已复制到应用私有目录）
     void bookFilePicked(const QString &path);
@@ -115,5 +119,6 @@ private:
     // 旋转 / 窗口 attach 过渡期会连发 40→0 两组值；用序号保证只应用最后一组。
     quint64 m_insetGen = 0;
     bool m_ducked = false;
+    bool m_btAudioOn = false;
     bool m_installed = false;
 };

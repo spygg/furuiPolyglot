@@ -60,6 +60,10 @@ public class FuruiActivity extends QtActivity {
         SystemUi.prepare(this);
         super.onCreate(savedInstanceState);
         SystemUi.setup(this);
+        // 蓝牙音频设备监听：应用启动即注册，覆盖「先连蓝牙再点播放」与
+        // 「播放中途连上蓝牙」两种情况。native 回调在 PlatformBridge.install()
+        // 里注册，这里只是让 Java 侧开始观察音频设备。
+        AudioFocusHelper.init(this);
 
         // Android 13+ 前台服务通知需要用户授权；不授权服务仍能运行（进程不被
         // 冻结），只是通知栏/锁屏看不到卡片。首次启动问一次即可。

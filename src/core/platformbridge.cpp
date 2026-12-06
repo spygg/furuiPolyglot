@@ -34,7 +34,9 @@ enum AudioEvent {
     EventDuck = 3,
     EventUnduck = 4,
     EventGain = 5,
-    EventNoisy = 6
+    EventNoisy = 6,
+    EventBtAudioOn = 7,
+    EventBtAudioOff = 8
 };
 
 const char *audioEventName(int event)
@@ -46,6 +48,8 @@ const char *audioEventName(int event)
     case EventUnduck:       return "unduck";
     case EventGain:         return "gain";
     case EventNoisy:        return "noisy(headphones-unplugged)";
+    case EventBtAudioOn:    return "bluetooth-audio-on";
+    case EventBtAudioOff:   return "bluetooth-audio-off";
     default:                return "unknown";
     }
 }
@@ -174,6 +178,16 @@ void PlatformBridge::install()
     if (context.isValid())
         QJniObject::callStaticMethod<void>(kSystemUiClass, "refresh",
                                            "(Landroid/content/Context;)V", context.object());
+
+    // 蓝牙可能早于应用启动就已连接；AudioFocusHelper.init() 在 Activity.onCreate
+    // 里跑过，这里把结果同步进 QML 属性，避免漏掉「先连蓝牙再开 App」的场景。
+    const bool btOn = QJniObject::callStaticMethod<jboolean>(
+                kAudioClass, "isBluetoothAudioOn", "()Z");
+    if (btOn != m_btAudioOn) {
+        m_btAudioOn = btOn;
+        qInfo() << "[audio] 启动时蓝牙音频输出 =" << btOn;
+        emit btAudioChanged();
+    }
 #endif
 }
 
@@ -210,6 +224,14 @@ void PlatformBridge::handleAudioEvent(int event)
                 emit duckedChanged();
             }
             emit resumeRequested();
+            break;
+        case EventBtAudioOn:
+            m_btAudioOn = true;
+            emit btAudioChanged();
+            break;
+        case EventBtAudioOff:
+            m_btAudioOn = false;
+            emit btAudioChanged();
             break;
         default:
             break;
