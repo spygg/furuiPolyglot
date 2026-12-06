@@ -10,10 +10,16 @@ import android.content.Intent;
 import android.media.MediaMetadata;
 import android.media.session.MediaSession;
 import android.media.session.PlaybackState;
+import android.net.TrafficStats;
 import android.os.Build;
+import android.os.Handler;
 import android.os.IBinder;
+import android.os.Looper;
 import android.os.PowerManager;
+import android.os.Process;
+import android.os.SystemClock;
 import android.util.Log;
+import java.util.Locale;
 
 /**
  * 播放前台服务 + 系统 MediaSession。
@@ -56,16 +62,64 @@ public class PlaybackService extends Service {
     private static volatile boolean sPlaying = false;
     private static volatile long sPosition = 0;
 
+    // ---- 灵动岛（系统媒体面板）显示 ----
+    // 直播没有总时长，MediaSession 若不设 METADATA_KEY_DURATION，系统就把
+    // 时间渲染成 "--:--"。这里改用「已播时长」同时填 position/duration：
+    // 左边=右边=已播时长，进度条常满，直观表达"已直播多久"。
+    // QML 只在暂停时推 position，播放中不会更新，所以时长必须在服务里自己
+    // 按 elapsedRealtime 累计（sElapsedBase + 本次续播增量）。
+    private static volatile long sElapsedBase = 0;   // 已累计的播放毫秒（暂停时定格）
+    private static volatile long sResumeRt = 0;      // 本次开始/续播的 elapsedRealtime
+    private static volatile String sNetText = "";    // 采样到的下行速率文本
+    private static volatile long sLastRxBytes = -1;  // 上次采样的 UID 累计接收字节
+    private static volatile long sLastRxRt = 0;
+
     private MediaSession mSession;
     private NotificationManager mNotificationManager;
     private PowerManager.WakeLock mWakeLock;
+    private Handler mTickHandler;
+    private Runnable mTick;
+
+    /** 当前已播时长（毫秒）：累计基准 + 本次续播的真实时间增量。 */
+    private static long elapsedMs() {
+        return sElapsedBase + (sPlaying
+                ? Math.max(0, SystemClock.elapsedRealtime() - sResumeRt) : 0);
+    }
+
+    /** 重置计时与网速采样（换台/重新起播时调用）。 */
+    private static void resetProgress() {
+        sElapsedBase = 0;
+        sResumeRt = SystemClock.elapsedRealtime();
+        sPosition = 0;
+        sNetText = "";
+        sLastRxBytes = -1;
+        sLastRxRt = 0;
+    }
+
+    /** 播放状态切换：暂停时把本次增量并入基准，续播时重置起点。 */
+    private static void applyPlaying(boolean playing) {
+        if (playing == sPlaying)
+            return;
+        final long now = SystemClock.elapsedRealtime();
+        if (playing) {
+            sResumeRt = now;
+        } else {
+            sElapsedBase += Math.max(0, now - sResumeRt);
+        }
+        sPlaying = playing;
+    }
 
     /** 开始（或复用）前台服务，并标记为正在播放。重复调用无副作用。 */
     public static void start(Context ctx, String title, String subtitle) {
-        sTitle = title == null ? "" : title;
-        sSubtitle = subtitle == null ? "" : subtitle;
-        sPlaying = true;
-        sPosition = 0;
+        final String newTitle = title == null ? "" : title;
+        final String newSub = subtitle == null ? "" : subtitle;
+        // 换台/重新起播才归零；同节目恢复播放只重置续播起点，不清空已播时长。
+        final boolean newStream = sInstance == null || !newTitle.equals(sTitle);
+        sTitle = newTitle;
+        sSubtitle = newSub;
+        if (newStream)
+            resetProgress();
+        applyPlaying(true);
         if (ctx == null)
             return;
         try {
@@ -85,7 +139,7 @@ public class PlaybackService extends Service {
 
     /** 播放状态/进度变化时调用（暂停、续播、缓冲）。 */
     public static void update(boolean playing, long position) {
-        sPlaying = playing;
+        applyPlaying(playing);
         sPosition = Math.max(0, position);
         PlaybackService service = sInstance;
         if (service != null)
@@ -146,6 +200,7 @@ public class PlaybackService extends Service {
 
         pushSessionState();
         updateWakeLock();
+        startTick();
         Log.i(TAG, "foreground service started, playing=" + sPlaying + " title=" + sTitle);
     }
 
@@ -153,10 +208,10 @@ public class PlaybackService extends Service {
     public int onStartCommand(Intent intent, int flags, int startId) {
         String action = intent == null ? null : intent.getAction();
         if (ACTION_PLAY.equals(action)) {
-            sPlaying = true;
+            applyPlaying(true);
             sendCommand(CMD_PLAY);
         } else if (ACTION_PAUSE.equals(action)) {
-            sPlaying = false;
+            applyPlaying(false);
             sendCommand(CMD_PAUSE);
         } else if (ACTION_STOP.equals(action)) {
             sendCommand(CMD_STOP);
@@ -208,22 +263,76 @@ public class PlaybackService extends Service {
     private void pushSessionState() {
         if (mSession == null)
             return;
+        // 灵动岛/系统媒体面板：直播无总时长时若不给 DURATION，时间会显示
+        // "--:--"。这里让左右都显示已播时长、进度条常满，直观表达"已直播多久"。
+        final long elapsed = elapsedMs();
+        final String artist = sNetText.isEmpty() ? sSubtitle : sSubtitle + " · " + sNetText;
         MediaMetadata metadata = new MediaMetadata.Builder()
                 .putString(MediaMetadata.METADATA_KEY_TITLE,
                         sTitle.isEmpty() ? "福瑞外语" : sTitle)
-                .putString(MediaMetadata.METADATA_KEY_ARTIST, sSubtitle)
+                .putString(MediaMetadata.METADATA_KEY_ARTIST, artist)
                 .putString(MediaMetadata.METADATA_KEY_ALBUM, "福瑞外语")
+                .putLong(MediaMetadata.METADATA_KEY_DURATION, Math.max(1, elapsed))
                 .build();
         mSession.setMetadata(metadata);
 
         long actions = PlaybackState.ACTION_PLAY | PlaybackState.ACTION_PAUSE
                 | PlaybackState.ACTION_PLAY_PAUSE | PlaybackState.ACTION_STOP;
+        // position 也用已播时长：左侧时间与右侧总时长一致（都等于已播）。
         PlaybackState state = new PlaybackState.Builder()
                 .setActions(actions)
                 .setState(sPlaying ? PlaybackState.STATE_PLAYING : PlaybackState.STATE_PAUSED,
-                        sPosition, sPlaying ? 1.0f : 0.0f)
+                        elapsed, sPlaying ? 1.0f : 0.0f)
                 .build();
         mSession.setPlaybackState(state);
+    }
+
+    /** 采样本应用下行速率，拼进灵动岛副标题（如 "广播直播 · 1.2 Mbps"）。 */
+    private void sampleNetSpeed() {
+        try {
+            final long rx = TrafficStats.getUidRxBytes(Process.myUid());
+            final long now = SystemClock.elapsedRealtime();
+            if (rx == TrafficStats.UNSUPPORTED || rx < 0) {
+                sNetText = "";
+                return;
+            }
+            if (sLastRxBytes >= 0 && now > sLastRxRt) {
+                final double kbps = (rx - sLastRxBytes) * 8.0 / (now - sLastRxRt);
+                sNetText = kbps >= 1000
+                        ? String.format(Locale.US, "%.1f Mbps", kbps / 1000.0)
+                        : String.format(Locale.US, "%d Kbps", Math.max(0, Math.round(kbps)));
+            }
+            sLastRxBytes = rx;
+            sLastRxRt = now;
+        } catch (Throwable t) {
+            sNetText = "";
+        }
+    }
+
+    /** 每秒刷新：推进已播时长 + 采样网速，让灵动岛时间/网速实时变化。 */
+    private void startTick() {
+        if (mTickHandler != null)
+            return;
+        mTickHandler = new Handler(Looper.getMainLooper());
+        mTick = new Runnable() {
+            @Override
+            public void run() {
+                if (sPlaying) {
+                    sampleNetSpeed();
+                    pushSessionState();
+                }
+                if (mTickHandler != null)
+                    mTickHandler.postDelayed(this, 1000);
+            }
+        };
+        mTickHandler.postDelayed(mTick, 1000);
+    }
+
+    private void stopTick() {
+        if (mTickHandler != null && mTick != null)
+            mTickHandler.removeCallbacks(mTick);
+        mTickHandler = null;
+        mTick = null;
     }
 
     private void refreshNotification() {
@@ -305,6 +414,7 @@ public class PlaybackService extends Service {
     }
 
     private void shutdown() {
+        stopTick();
         if (mWakeLock != null) {
             try {
                 if (mWakeLock.isHeld())

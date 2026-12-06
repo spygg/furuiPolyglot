@@ -287,6 +287,56 @@ ApplicationWindow {
         player.play()
     }
 
+    // 蓝牙事件到达时系统媒体路由可能还没完全切过去，多试几拍，等默认设备
+    // 真正变成蓝牙（或断开后变回外放）再应用，避免抢在路由切换前重建。
+    Timer {
+        id: audioRouteTimer
+        interval: 300
+        repeat: true
+        property int ticks: 0
+        onTriggered: {
+            ticks++
+            win.applyAudioRoute()
+            if (ticks >= 4) {
+                stop()
+                ticks = 0
+            }
+        }
+    }
+
+    // Qt 自己的 AudioDeviceCallback 会在任何路由变化（蓝牙 / 有线 / USB）后更新
+    // 设备列表，这里同步跟一次，不依赖我们自己的 Java 回调。
+    Connections {
+        target: mediaDevices
+        function onAudioOutputsChanged() {
+            audioRouteTimer.ticks = 0
+            audioRouteTimer.restart()
+        }
+    }
+
+    // 把 AudioOutput 显式切到系统当前默认设备。Qt 不会自动跟随默认设备变化：
+    // 不重新设置时，新的音频 sink 仍建在旧设备上（实测 ColorOS 蓝牙接入后声音
+    // 还在外放）。设置 device 会让 FFmpeg 后端释放旧 sink 并按新设备重建，
+    // 播放继续，不必再重开播放流。
+    function applyAudioRoute() {
+        const dev = mediaDevices.defaultAudioOutput
+        if (!dev)
+            return
+        if (audioRouteTimer.ticks === 1) {
+            let list = []
+            for (let i = 0; i < mediaDevices.audioOutputs.length; ++i) {
+                const d = mediaDevices.audioOutputs[i]
+                list.push(d.description + (d.isDefault ? "*" : ""))
+            }
+            console.log("[audio] 输出设备列表: " + list.join(" | "))
+        }
+        const current = audioOutput.device
+        if (current.id === dev.id)
+            return
+        console.log("[audio] 输出设备 " + current.description + " -> " + dev.description)
+        audioOutput.device = dev
+    }
+
     function startPlayback(url, channel, kind) {
         win.mediaUrl = url
         win.mediaTitle = channel.name || channel.title || ""
@@ -396,6 +446,10 @@ ApplicationWindow {
     // ------------------------------------------------------------------
     // Playback engine（挂在窗口层，切页面/开弹窗都不会中断）
     // ------------------------------------------------------------------
+    // 系统当前默认输出设备（蓝牙耳机 / 外放）。Qt 的 AudioOutput 只在创建时
+    // 取一次默认设备，之后系统路由变化不会自动跟随，必须显式重新设置。
+    MediaDevices { id: mediaDevices }
+
     MediaPlayer {
         id: player
         audioOutput: AudioOutput {
@@ -607,18 +661,19 @@ ApplicationWindow {
 
     Connections {
         target: Platform
-        // 蓝牙音频设备接入/断开：Android 不会把已经建立的音频输出重路由到
-        // 新设备，必须重建播放流才能让声音切过去。只在播放中处理，起播时
-        // 系统自然会选择当前默认设备。
+        // 蓝牙音频设备接入/断开：Qt 的 AudioOutput 不会跟随默认设备变化，
+        // 已建立的 sink 仍绑在旧设备上，必须重设 device 让后端重建 sink。
         function onBtAudioChanged() {
             const on = Platform.btAudioOn
             console.log("[audio] 蓝牙音频设备" + (on ? "接入" : "断开"))
-            if (!win.playing || win.mediaUrl === "")
-                return
-            win.liveReconnects = 0
-            win.reloadStream(win.mediaUrl)
-            toast.show(on ? "已切换到蓝牙耳机播放" : "蓝牙已断开，已切回手机外放",
-                       on ? "success" : "info")
+            // 先让系统把媒体路由切到新设备，再重设 AudioOutput 并重建流
+            audioRouteTimer.ticks = 0
+            audioRouteTimer.restart()
+            if (win.playing && win.mediaUrl !== "") {
+                win.liveReconnects = 0
+                toast.show(on ? "已切换到蓝牙耳机播放" : "蓝牙已断开，已切回手机外放",
+                           on ? "success" : "info")
+            }
         }
         // 其它应用开始放音 / 拔掉耳机：暂停（短暂丢失时记住状态，焦点回来续播）
         function onInterruption(transient) {
