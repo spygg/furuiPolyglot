@@ -65,6 +65,7 @@ qt_add_executable(FuruiFrench WIN32
     ${FURUI_HEADERS}
     core/core.qrc
     ui/qml.qrc
+    supportme/supportme.qrc
     platform/icons/icons.qrc
 )
 

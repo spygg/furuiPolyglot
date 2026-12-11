@@ -1333,6 +1333,115 @@ Item {
                 }
             }
 
+            // Support me --------------------------------------------------
+            Text {
+                text: "支持一下"
+                color: Theme.accent
+                font.pixelSize: Theme.fontSm
+                font.bold: true
+            }
+
+            Rectangle {
+                id: supportCard
+                width: parent.width
+                radius: Theme.radiusMd
+                color: Theme.card
+                border.width: 1
+                border.color: Theme.line
+                height: supportCol.height + Theme.px(28)
+
+                // wechat / alipay：原始收款码是带文案的竖版海报，两张叠放
+                // 会把设置页撑得过长，用切换按钮一次只显示一张。
+                property string channel: "wechat"
+
+                Column {
+                    id: supportCol
+                    anchors.left: parent.left
+                    anchors.right: parent.right
+                    anchors.top: parent.top
+                    anchors.margins: Theme.px(14)
+                    spacing: Theme.px(12)
+
+                    Text {
+                        width: parent.width
+                        text: "福瑞外语一直免费更新。如果它帮到了你，欢迎请我喝杯咖啡——你的支持，是我继续维护下去的动力。"
+                        color: Theme.subText
+                        font.pixelSize: Theme.fontXs
+                        lineHeight: 1.6
+                        wrapMode: Text.Wrap
+                    }
+
+                    Row {
+                        anchors.horizontalCenter: parent.horizontalCenter
+                        spacing: Theme.px(10)
+
+                        Rectangle {
+                            width: Theme.px(104)
+                            height: Theme.px(34)
+                            radius: height / 2
+                            color: supportCard.channel === "wechat"
+                                   ? Theme.accent : Theme.cardAlt
+                            border.width: 1
+                            border.color: supportCard.channel === "wechat"
+                                          ? Theme.accent : Theme.line
+                            Text {
+                                anchors.centerIn: parent
+                                text: "微信支付"
+                                color: supportCard.channel === "wechat"
+                                       ? "white" : Theme.subText
+                                font.pixelSize: Theme.fontXs
+                            }
+                            MouseArea {
+                                anchors.fill: parent
+                                onClicked: supportCard.channel = "wechat"
+                            }
+                        }
+
+                        Rectangle {
+                            width: Theme.px(104)
+                            height: Theme.px(34)
+                            radius: height / 2
+                            color: supportCard.channel === "alipay"
+                                   ? Theme.accent : Theme.cardAlt
+                            border.width: 1
+                            border.color: supportCard.channel === "alipay"
+                                          ? Theme.accent : Theme.line
+                            Text {
+                                anchors.centerIn: parent
+                                text: "支付宝"
+                                color: supportCard.channel === "alipay"
+                                       ? "white" : Theme.subText
+                                font.pixelSize: Theme.fontXs
+                            }
+                            MouseArea {
+                                anchors.fill: parent
+                                onClicked: supportCard.channel = "alipay"
+                            }
+                        }
+                    }
+
+                    // 按原图比例显示，PreserveAspectFit 保证二维码不拉伸、logo 不被裁。
+                    Image {
+                        id: supportPoster
+                        anchors.horizontalCenter: parent.horizontalCenter
+                        width: Math.min(parent.width, Theme.px(260))
+                        height: width * (supportCard.channel === "wechat" ? 1.360 : 1.500)
+                        fillMode: Image.PreserveAspectFit
+                        smooth: true
+                        source: supportCard.channel === "wechat"
+                                ? "qrc:/support/wechatpay.jpg" : "qrc:/support/aipay.jpg"
+                    }
+
+                    Text {
+                        width: parent.width
+                        text: "截图后打开对应 App 扫一扫即可"
+                        color: Theme.faintText
+                        font.pixelSize: Theme.fontXs
+                        horizontalAlignment: Text.AlignHCenter
+                    }
+                }
+            }
+
             Text {
                 width: parent.width
                 text: "福瑞外语 v" + AppVersion + "  ·  参考 CGTN 界面设计"
