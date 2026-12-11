@@ -12,6 +12,8 @@ Item {
     property bool changelogExpanded: false
     // 安装/复制目录这类结果提示，显示在更新卡片底部，不用弹窗打断
     property string updateNotice: ""
+    // 请求打开意见反馈页（由 Main.qml 的 popup 承载）
+    signal feedbackRequested()
     // 调试日志预览：展开时才刷新，避免每来一条日志就重排整个设置页。
     property bool logExpanded: false
     property string logText: ""
@@ -1440,6 +1442,45 @@ Item {
                         horizontalAlignment: Text.AlignHCenter
                     }
                 }
+            }
+
+            // 意见反馈入口
+            Rectangle {
+                width: parent.width
+                height: Theme.px(52)
+                radius: Theme.radiusMd
+                color: Theme.card
+                border.width: 1
+                border.color: Theme.line
+
+                RowLayout {
+                    anchors.fill: parent
+                    anchors.leftMargin: Theme.spaceMd
+                    anchors.rightMargin: Theme.spaceMd
+                    spacing: Theme.spaceSm
+
+                    Column {
+                        Layout.fillWidth: true
+                        spacing: Theme.px(2)
+                        Text {
+                            text: "意见反馈"
+                            color: Theme.text
+                            font.pixelSize: Theme.fontSm
+                            font.bold: true
+                        }
+                        Text {
+                            text: "写想法 / 附照片 / 带日志，发邮件给我"
+                            color: Theme.faintText
+                            font.pixelSize: Theme.fontXs
+                        }
+                    }
+                    Text {
+                        text: "›"
+                        color: Theme.faintText
+                        font.pixelSize: Theme.fontLg
+                    }
+                }
+                MouseArea { anchors.fill: parent; onClicked: page.feedbackRequested() }
             }
 
             Text {

@@ -220,7 +220,7 @@ ApplicationWindow {
             Platform.stopBackgroundPlayback()
     }
 
-    readonly property var popups: [readerPopup, articlePopup, searchPopup, settingsPopup]
+    readonly property var popups: [readerPopup, articlePopup, searchPopup, settingsPopup, feedbackPopup]
 
     function tabIndex(name) {
         if (name === "read") return 1
@@ -1394,9 +1394,36 @@ ApplicationWindow {
         SettingsPage {
             anchors.fill: parent
             onBackRequested: settingsPopup.close()
+            onFeedbackRequested: {
+                settingsPopup.close()
+                feedbackPopup.open()
+            }
             onLanguageSwitched: function(name) {
                 toast.show("已切换到" + name + "，内容正在重新加载", "success")
             }
+        }
+    }
+
+    Rectangle {
+        id: feedbackPopup
+        // 与 settingsPopup 一致：按窗口高度摆放，软键盘开关/安全区变化时不被顶走。
+        x: 0
+        y: 0
+        width: win.width
+        height: win.height
+        visible: false
+        z: 210
+        color: Theme.bg
+
+        readonly property bool opened: visible
+        function open() { visible = true }
+        function close() { visible = false }
+
+        MouseArea { anchors.fill: parent; onClicked: {} }
+
+        FeedbackPage {
+            anchors.fill: parent
+            onBackRequested: feedbackPopup.close()
         }
     }
 

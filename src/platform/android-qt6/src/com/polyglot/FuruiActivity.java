@@ -90,8 +90,10 @@ public class FuruiActivity extends QtActivity {
     @Override
     protected void onActivityResult(int requestCode, int resultCode, Intent data) {
         // 本地名著导入：BookPicker 把选中的文件复制到私有目录后回调 Qt。
+        // 意见反馈选照片：FeedbackHelper 同样复制到私有目录后回调 C++。
         // 先自己消费，再交给父类（QtActivity 也要分发到 Qt 的其它请求码）。
         BookPicker.handleResult(this, requestCode, resultCode, data);
+        FeedbackHelper.handleResult(this, requestCode, resultCode, data);
         super.onActivityResult(requestCode, resultCode, data);
     }
 }

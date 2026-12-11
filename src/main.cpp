@@ -2,6 +2,7 @@
 
 #include "appsettings.h"
 #include "contentclient.h"
+#include "feedbackbridge.h"
 #include "imageprovider.h"
 #include "logger.h"
 #include "platformbridge.h"
@@ -123,6 +124,8 @@ int main(int argc, char *argv[])
     TrayController *tray = TrayController::instance();
     PlatformBridge *platform = PlatformBridge::instance();
     platform->install();
+    FeedbackBridge *feedback = FeedbackBridge::instance();
+    feedback->install();
     Speech speech;
 
     // 学习语言：发音人和内容源都要跟着换（词库由 Translator 自己监听设置变化）。
@@ -169,6 +172,7 @@ int main(int argc, char *argv[])
     context->setContextProperty(QStringLiteral("Log"), Logger::instance());
     context->setContextProperty(QStringLiteral("Updater"), updater);
     context->setContextProperty(QStringLiteral("Platform"), platform);
+    context->setContextProperty(QStringLiteral("Feedback"), feedback);
     context->setContextProperty(QStringLiteral("Speech"), &speech);
     context->setContextProperty(QStringLiteral("AppVersion"), QStringLiteral(FURUI_FRENCH_VERSION));
 

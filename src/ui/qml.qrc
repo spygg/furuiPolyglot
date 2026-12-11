@@ -25,5 +25,6 @@
         <file alias="ReadingPage.qml">qml/ReadingPage.qml</file>
         <file alias="ReaderPage.qml">qml/ReaderPage.qml</file>
         <file alias="VocabPage.qml">qml/VocabPage.qml</file>
+        <file alias="FeedbackPage.qml">qml/FeedbackPage.qml</file>
     </qresource>
 </RCC>

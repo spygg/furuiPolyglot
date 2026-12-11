@@ -35,6 +35,7 @@ set(FURUI_SOURCES
     core/contentclient.cpp
     core/traycontroller.cpp
     core/logger.cpp
+    core/feedbackbridge.cpp
     core/updatechecker.cpp
     core/platformbridge.cpp
     core/speech.cpp
@@ -54,6 +55,7 @@ set(FURUI_HEADERS
     core/contentclient.h
     core/traycontroller.h
     core/logger.h
+    core/feedbackbridge.h
     core/updatechecker.h
     core/version.h
     core/platformbridge.h
