@@ -20,10 +20,31 @@ Item {
     property int paraSeqBase: 500000
     property bool restoring: false
     property real pendingPct: 0
+    // 阅读位置锚点：段落下标 + 段内偏移。译文显示/逐段补译会改变段落像素高度，
+    // 用「滚动百分比」定位会在再次进入时漂移；段落下标是稳定的进度基准。
+    property int restoreIndex: -1
+    property real restoreOffset: 0
+    // 正在按锚点归位：这期间的 contentY 变化是我们自己造成的，不能当成用户滚动
+    property bool aligning: false
+    // ListView.indexAt/itemAtIndex 只能在组件完成后调用
+    property bool ready: false
+    Component.onCompleted: page.ready = true
     // 已发起过翻译请求的段落下标（ListView 回收重建时避免重复排队）
     property var translateQueued: []
     // 让「已读完」等状态随阅读进度刷新
     readonly property var progressMap: Settings.readingProgressAll
+
+    // 当前进度按段落计算：段落数不随译文显示/加载变化，进度不会因版面变高而回退。
+    function pctAtIndex(idx) {
+        if (paragraphModel.count === 0)
+            return 0
+        const total = Math.max(1, paragraphModel.count - 1)
+        let p = idx / total * 100
+        if (scroll.contentY + scroll.height > scroll.contentHeight - Theme.px(120))
+            p = 100
+        return Math.max(0, Math.min(100, p))
+    }
+    readonly property real currentPct: pctAtIndex(currentIndex())
 
     signal backRequested()
     signal nextRequested()
@@ -149,7 +170,8 @@ Item {
         if (!item || !item.id)
             return
         page.reading = item
-        page.showZh = true
+        // 记住双语/原文，不再每次进入都强制按"有译文"的版面恢复
+        page.showZh = String(Settings.value("read/showZh", true)) !== "false"
         page.translateQueued = []
         paragraphModel.clear()
         const paragraphs = item.paragraphs || []
@@ -181,8 +203,15 @@ Item {
                 break
             }
         }
-        // 进度恢复到上次位置（等一帧布局完成后再定位）
+        // 进度恢复到上次位置（等一帧布局完成后再定位）。
+        // 百分比只用于旧数据兜底；优先按段落锚点恢复，避开译文带来的高度漂移。
         page.pendingPct = Settings.readingProgress(item.id)
+        const anchor = String(Settings.value(page.anchorKey(), "") || "")
+        const parts = anchor.split(":")
+        page.restoreIndex = parts.length === 2 ? parseInt(parts[0], 10) : -1
+        page.restoreOffset = parts.length === 2 ? (parseFloat(parts[1]) || 0) : 0
+        if (!(page.restoreIndex >= 0 && page.restoreIndex < paragraphModel.count))
+            page.restoreIndex = -1
         page.restoring = true
         restoreTimer.restart()
     }
@@ -198,6 +227,8 @@ Item {
                 oldZh[row.fr] = row.zh
         }
         const keepY = scroll.contentY
+        // 换模型会短暂把 contentY 钳到 0：这期间不能把中间状态记成阅读锚点
+        page.aligning = true
         paragraphModel.clear()
         let plain = ""
         for (let i = 0; i < paragraphs.length; ++i) {
@@ -215,22 +246,105 @@ Item {
         page.translateQueued = []
         page.translateAllParagraphs()
         scroll.contentY = keepY
+        page.aligning = false
+        // 等 ListView 按新模型重建可视段落后再记锚点
+        Qt.callLater(page.captureAnchor)
     }
 
-    function applyRestore() {        const max = Math.max(0, scroll.contentHeight - scroll.height)
-        scroll.contentY = Math.max(0, Math.min(max, page.pendingPct / 100 * max))
+    function anchorKey() {
+        return "read/paraAnchor/" + (page.book.id || "")
+    }
+
+    // 当前视口里的第一条可见段落。indexAt 只有点落在段落实体内才返回下标，
+    // 顶部页眉、段落间距都会落空；从视口上沿往下逐点探测，取第一个命中的段落。
+    // x 用内容坐标 0（段落左边缘）：ListView 设了 leftMargin 时 contentX 是负的，
+    // 拿 contentX 当 x 会落在段落外面，永远探测不到。
+    function currentIndex() {
+        if (!page.ready || paragraphModel.count === 0)
+            return 0
+        // 书首：视口里先是标题页眉，第一段就是 0，别再往下探测
+        if (scroll.contentY <= 0)
+            return 0
+        const limit = Math.max(1, scroll.height / 2)
+        for (let dy = 1; dy <= limit; dy += 16) {
+            const idx = scroll.indexAt(0, scroll.contentY + dy)
+            if (idx >= 0)
+                return idx
+        }
+        const mid = scroll.indexAt(0, scroll.contentY + scroll.height / 2)
+        return mid >= 0 ? mid : 0
+    }
+
+    // 段内偏移：法语正文始终排在卡片顶部，所以这个偏移不受译文增减影响。
+    function currentOffset() {
+        if (!page.ready)
+            return 0
+        const item = scroll.itemAtIndex(currentIndex())
+        if (!item)
+            return 0
+        return Math.max(0, scroll.contentY - item.mapToItem(scroll.contentItem, 0, 0).y)
+    }
+
+    // 记下当前阅读锚点：段落下标 + 段内像素偏移。
+    function captureAnchor() {
+        if (!page.ready || paragraphModel.count === 0)
+            return
+        page.restoreIndex = page.currentIndex()
+        page.restoreOffset = page.currentOffset()
+    }
+
+    // 译文补齐、字号/双语切换都会改变段落高度。上面的段落一变高，正在读的
+    // 文字就被顶走；按锚点把该段落重新对回原来的位置，进度才不会跟着漂。
+    function realignToAnchor() {
+        if (!page.ready || page.restoreIndex < 0 || page.restoreIndex >= paragraphModel.count)
+            return
+        if (page.restoreIndex === 0 && page.restoreOffset <= 0) {
+            // 书首：回到最顶，保留标题页眉，而不是把第一段顶到视口上沿
+            if (scroll.contentY !== 0) {
+                page.aligning = true
+                scroll.contentY = 0
+                page.aligning = false
+            }
+            return
+        }
+        const item = scroll.itemAtIndex(page.restoreIndex)
+        const target = item
+                ? item.mapToItem(scroll.contentItem, 0, 0).y + page.restoreOffset
+                : -1
+        if (target >= 0 && Math.abs(scroll.contentY - target) < 1)
+            return
+        page.aligning = true
+        scroll.positionViewAtIndex(page.restoreIndex, ListView.Beginning)
+        scroll.contentY = Math.max(0, scroll.contentY + page.restoreOffset)
+        page.aligning = false
+    }
+
+    function applyRestore() {
+        if (page.restoreIndex >= 0 && page.restoreIndex < paragraphModel.count) {
+            page.realignToAnchor()
+        } else {
+            // 旧数据没有锚点：退回原来的百分比定位
+            const max = Math.max(0, scroll.contentHeight - scroll.height)
+            page.aligning = true
+            scroll.contentY = Math.max(0, Math.min(max, page.pendingPct / 100 * max))
+            page.aligning = false
+            // 等 ListView 按新位置重建可视段落后再记锚点
+            Qt.callLater(page.captureAnchor)
+        }
     }
 
     function saveProgress(force) {
         if (page.restoring || !page.book.id)
             return
-        const max = Math.max(1, scroll.contentHeight - scroll.height)
-        let pct = Math.round(Math.max(0, Math.min(1, scroll.contentY / max)) * 100)
-        if (scroll.contentY + scroll.height > scroll.contentHeight - Theme.px(120))
-            pct = 100
+        // 以锚点为准：译文重排把视口顶走时，不能把漂移后的位置存成进度
+        const idx = page.restoreIndex >= 0 ? page.restoreIndex : page.currentIndex()
+        const off = page.restoreIndex >= 0 ? page.restoreOffset : page.currentOffset()
+        const pct = Math.round(page.pctAtIndex(idx))
         const old = Settings.readingProgress(page.book.id)
         if (force || Math.abs(pct - old) >= 2 || (pct === 100 && old !== 100))
             Settings.setReadingProgress(page.book.id, pct)
+        // 像素百分比会随译文显示漂移，另存段落锚点供下次精确恢复
+        Settings.setValue(page.anchorKey(), idx + ":" + Math.round(off))
     }
 
     ListModel { id: paragraphModel }
@@ -327,7 +441,14 @@ Item {
                 }
                 MouseArea {
                     anchors.fill: parent
-                    onClicked: page.showZh = !page.showZh
+                    onClicked: {
+                        // 切换双语会改变段落高度：记下当前锚点，布局稳定后原地归位
+                        page.captureAnchor()
+                        page.showZh = !page.showZh
+                        Settings.setValue("read/showZh", page.showZh)
+                        page.restoring = true
+                        restoreTimer.restart()
+                    }
                 }
             }
 
@@ -383,8 +504,30 @@ Item {
 
         readonly property int bodyWidth: Math.max(0, width - leftMargin - rightMargin)
 
-        onMovementEnded: saveTimer.restart()
-        onContentYChanged: if (!page.restoring) saveTimer.restart()
+        onMovementEnded: {
+            page.captureAnchor()
+            saveTimer.restart()
+        }
+        // contentY 只会因用户滚动或我们自己归位而变化（译文重排不动 contentY）
+        onContentYChanged: {
+            // 恢复期间不能把中间布局状态记成锚点，否则会覆盖上次保存的进度
+            if (!page.aligning && !page.restoring) {
+                page.captureAnchor()
+                saveTimer.restart()
+            }
+        }
+        // 译文到达会改变段落高度：按锚点重新对齐，避免正在读的段落被顶走
+        onContentHeightChanged: {
+            if (page.book.book === true && !scroll.moving && !scroll.flicking)
+                reflowTimer.restart()
+        }
+        // 用户一旦开始滑动（拖动/滚轮/惯性）就交还控制权，不再自动定位/阻止保存
+        onMovementStarted: {
+            page.restoring = false
+            page.aligning = false
+            settleTimer.stop()
+            reflowTimer.stop()
+        }
 
         Timer {
             id: saveTimer
@@ -392,18 +535,26 @@ Item {
             onTriggered: page.saveProgress(false)
         }
 
+        // 高度变化去抖：一屏里往往同时补好几段译文，合并成一次归位
+        Timer {
+            id: reflowTimer
+            interval: 100
+            onTriggered: page.applyRestore()
+        }
+
         Timer {
             id: restoreTimer
-            interval: 260
+            interval: 220
             onTriggered: {
                 page.applyRestore()
-                releaseRestoreTimer.restart()
+                // 逐段补译是网络请求，等布局稳定后再结束恢复状态
+                settleTimer.restart()
             }
         }
 
         Timer {
-            id: releaseRestoreTimer
-            interval: 180
+            id: settleTimer
+            interval: 1200
             onTriggered: page.restoring = false
         }
 
@@ -819,8 +970,7 @@ Item {
                 color: Theme.cardAlt
 
                 Rectangle {
-                    width: parent.width * Math.min(1, Math.max(0,
-                        scroll.contentY / Math.max(1, scroll.contentHeight - scroll.height)))
+                    width: parent.width * Math.min(1, Math.max(0, page.currentPct / 100))
                     height: parent.height
                     radius: parent.radius
                     color: Theme.gold
@@ -828,8 +978,7 @@ Item {
             }
 
             Text {
-                text: Math.round(Math.min(1, Math.max(0,
-                      scroll.contentY / Math.max(1, scroll.contentHeight - scroll.height))) * 100) + "%"
+                text: Math.round(page.currentPct) + "%"
                 color: Theme.subText
                 font.pixelSize: Theme.fontXs
             }
@@ -858,6 +1007,8 @@ Item {
                     anchors.fill: parent
                     onClicked: {
                         Settings.setReadingProgress(page.book.id, 100)
+                        // 清空锚点，下次按 100% 从末尾进入（否则锚点会抢先生效）
+                        Settings.setValue(page.anchorKey(), "")
                         page.backRequested()
                     }
                 }
