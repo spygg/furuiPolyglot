@@ -121,6 +121,24 @@ Item {
                 if (root.filled) ctx.fill(); else ctx.stroke()
                 break
 
+            case "toc":
+                // 目录：左侧圆点 + 右侧条目线
+                ctx.beginPath()
+                ctx.moveTo(9.4, 6.4); ctx.lineTo(20, 6.4)
+                ctx.moveTo(9.4, 12); ctx.lineTo(20, 12)
+                ctx.moveTo(9.4, 17.6); ctx.lineTo(20, 17.6)
+                ctx.stroke()
+                ctx.beginPath()
+                ctx.arc(5.2, 6.4, 1.3, 0, Math.PI * 2)
+                ctx.fill()
+                ctx.beginPath()
+                ctx.arc(5.2, 12, 1.3, 0, Math.PI * 2)
+                ctx.fill()
+                ctx.beginPath()
+                ctx.arc(5.2, 17.6, 1.3, 0, Math.PI * 2)
+                ctx.fill()
+                break
+
             case "search":
                 ctx.beginPath()
                 ctx.arc(10.6, 10.6, 6.1, 0, Math.PI * 2)

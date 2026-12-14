@@ -31,6 +31,8 @@ Item {
     Component.onCompleted: page.ready = true
     // 已发起过翻译请求的段落下标（ListView 回收重建时避免重复排队）
     property var translateQueued: []
+    // 目录抽屉是否打开（名著/导入书的章节标题即 h=true 段落）
+    property bool tocOpen: false
     // 让「已读完」等状态随阅读进度刷新
     readonly property var progressMap: Settings.readingProgressAll
 
@@ -45,6 +47,41 @@ Item {
         return Math.max(0, Math.min(100, p))
     }
     readonly property real currentPct: pctAtIndex(currentIndex())
+
+    // 目录：tocModel 的每一项是章节标题段落下标 + 标题。
+    // 当前章节 = 最后一个不晚于给定段落下标的目录项（-1 表示还没进正文）。
+    function chapterAt(pos) {
+        let cur = -1
+        for (let i = 0; i < tocModel.count; ++i) {
+            if (tocModel.get(i).para <= pos)
+                cur = i
+        }
+        return cur
+    }
+
+    function openToc() {
+        wordPopup.visible = false
+        page.tocOpen = true
+        const cur = page.chapterAt(page.restoreIndex >= 0 ? page.restoreIndex : page.currentIndex())
+        // 打开时把当前章节滚到目录中间，长篇书不至于每次从第一章找起
+        if (cur >= 0)
+            Qt.callLater(function() { tocList.positionViewAtIndex(cur, ListView.Center) })
+    }
+
+    // 跳到某一章：把锚点设到章节开头并记进度，再交给恢复机制等布局稳定后精确归位。
+    function jumpToChapter(index) {
+        if (index < 0 || index >= paragraphModel.count)
+            return
+        page.tocOpen = false
+        page.restoreIndex = index
+        page.restoreOffset = 0
+        // 开场恢复期内 saveProgress 会早退；跳转位置是明确的，先强制记一次
+        page.restoring = false
+        page.saveProgress(true)
+        page.restoring = true
+        scroll.positionViewAtIndex(index, ListView.Beginning)
+        restoreTimer.restart()
+    }
 
     signal backRequested()
     signal nextRequested()
@@ -170,10 +207,12 @@ Item {
         if (!item || !item.id)
             return
         page.reading = item
+        page.tocOpen = false
         // 记住双语/原文，不再每次进入都强制按"有译文"的版面恢复
         page.showZh = String(Settings.value("read/showZh", true)) !== "false"
         page.translateQueued = []
         paragraphModel.clear()
+        tocModel.clear()
         const paragraphs = item.paragraphs || []
         let plain = ""
         for (let i = 0; i < paragraphs.length; ++i) {
@@ -185,6 +224,9 @@ Item {
                 // 名著里的章节标题：不当卡片、不翻译，只做加粗分隔
                 "h": paragraphs[i].h === true
             })
+            // 目录只收章节标题，段落下标与 paragraphModel 一一对应
+            if (paragraphs[i].h === true)
+                tocModel.append({ "para": i, "title": original })
             plain += (plain.length > 0 ? "\n" : "") + original
         }
         page.plainText = plain
@@ -230,6 +272,7 @@ Item {
         // 换模型会短暂把 contentY 钳到 0：这期间不能把中间状态记成阅读锚点
         page.aligning = true
         paragraphModel.clear()
+        tocModel.clear()
         let plain = ""
         for (let i = 0; i < paragraphs.length; ++i) {
             const original = paragraphs[i].fr || paragraphs[i].t || ""
@@ -348,6 +391,8 @@ Item {
     }
 
     ListModel { id: paragraphModel }
+    // 目录项：para = 章节标题段落下标，title = 章节标题
+    ListModel { id: tocModel }
 
     Rectangle {
         anchors.fill: parent
@@ -400,6 +445,28 @@ Item {
                 font.pixelSize: Theme.fontMd
                 font.bold: true
                 elide: Text.ElideRight
+            }
+
+            // 目录（带章节标题的书才有）：点开左侧目录抽屉，点章节跳转
+            Rectangle {
+                Layout.preferredWidth: Theme.px(34)
+                Layout.preferredHeight: Theme.px(30)
+                radius: Theme.radiusSm
+                visible: tocModel.count > 0
+                color: tocMa.containsMouse ? Theme.cardAlt : "transparent"
+                Icon {
+                    anchors.centerIn: parent
+                    name: "toc"
+                    color: Theme.subText
+                    implicitWidth: Theme.px(17)
+                    implicitHeight: implicitWidth
+                }
+                MouseArea {
+                    id: tocMa
+                    anchors.fill: parent
+                    hoverEnabled: true
+                    onClicked: page.openToc()
+                }
             }
 
             // 朗读全文
@@ -492,6 +559,8 @@ Item {
         anchors.right: parent.right
         clip: true
         model: paragraphModel
+        // 目录抽屉打开时挡住底层滚动/点击
+        enabled: !page.tocOpen
         spacing: Theme.spaceMd
         topMargin: Theme.spaceLg
         bottomMargin: Theme.spaceLg
@@ -1010,6 +1079,143 @@ Item {
                         // 清空锚点，下次按 100% 从末尾进入（否则锚点会抢先生效）
                         Settings.setValue(page.anchorKey(), "")
                         page.backRequested()
+                    }
+                }
+            }
+        }
+    }
+
+    // ---------------------------------------------------------------- TOC
+    // 目录抽屉：不叠在工具栏下面，直接从窗口顶边铺到底边；内部再用
+    // win.headerInset / win.padBottom 让出状态栏与导航条（与工具栏同规则）。
+    Rectangle {
+        id: tocOverlay
+        anchors.fill: parent
+        visible: page.tocOpen
+        color: Theme.overlay
+        z: 40
+
+        // 点遮罩关闭（面板自身的 MouseArea 会把点击吃掉）
+        MouseArea {
+            anchors.fill: parent
+            onClicked: page.tocOpen = false
+        }
+
+        Rectangle {
+            id: tocPanel
+            anchors.top: parent.top
+            anchors.bottom: parent.bottom
+            anchors.left: parent.left
+            width: Math.min(parent.width * 0.84, Theme.px(340))
+            color: Theme.surface
+            border.width: 1
+            border.color: Theme.line
+
+            MouseArea { anchors.fill: parent; onClicked: {} }
+
+            RowLayout {
+                id: tocHeader
+                anchors.top: parent.top
+                anchors.topMargin: win.headerInset + Theme.spaceSm
+                anchors.left: parent.left
+                anchors.right: parent.right
+                anchors.leftMargin: Theme.spaceMd
+                anchors.rightMargin: Theme.spaceSm
+                height: Theme.px(48)
+                spacing: Theme.spaceSm
+
+                Text {
+                    Layout.fillWidth: true
+                    text: "目录"
+                    color: Theme.text
+                    font.pixelSize: Theme.fontLg
+                    font.bold: true
+                }
+
+                Rectangle {
+                    Layout.preferredWidth: Theme.px(34)
+                    Layout.preferredHeight: Theme.px(34)
+                    radius: Theme.radiusSm
+                    color: tocCloseMa.containsMouse ? Theme.cardAlt : "transparent"
+                    Icon {
+                        anchors.centerIn: parent
+                        name: "close"
+                        color: Theme.subText
+                        implicitWidth: Theme.px(15)
+                        implicitHeight: implicitWidth
+                    }
+                    MouseArea {
+                        id: tocCloseMa
+                        anchors.fill: parent
+                        hoverEnabled: true
+                        onClicked: page.tocOpen = false
+                    }
+                }
+            }
+
+            Rectangle {
+                id: tocDivider
+                anchors.top: tocHeader.bottom
+                anchors.left: parent.left
+                anchors.right: parent.right
+                anchors.leftMargin: Theme.spaceMd
+                anchors.rightMargin: Theme.spaceMd
+                height: 1
+                color: Theme.line
+            }
+
+            ListView {
+                id: tocList
+                anchors.top: tocDivider.bottom
+                anchors.topMargin: Theme.spaceSm
+                anchors.left: parent.left
+                anchors.right: parent.right
+                anchors.bottom: parent.bottom
+                anchors.bottomMargin: win.padBottom + Theme.spaceSm
+                clip: true
+                model: tocModel
+                spacing: Theme.px(2)
+                boundsBehavior: Flickable.StopAtBounds
+
+                delegate: Rectangle {
+                    id: tocRow
+                    width: tocList.width
+                    height: Theme.px(44)
+                    // 当前章节整行高亮，悬停再给一层反馈
+                    readonly property bool current: page.chapterAt(page.restoreIndex) === index
+                    color: current ? Theme.goldSoft
+                                   : (tocRowMa.containsMouse ? Theme.cardAlt : "transparent")
+
+                    // 当前章节左侧竖条
+                    Rectangle {
+                        anchors.left: parent.left
+                        anchors.verticalCenter: parent.verticalCenter
+                        width: Theme.px(3)
+                        height: Theme.px(20)
+                        radius: Theme.px(2)
+                        visible: tocRow.current
+                        color: Theme.gold
+                    }
+
+                    Text {
+                        anchors.left: parent.left
+                        anchors.leftMargin: Theme.spaceMd
+                        anchors.right: parent.right
+                        anchors.rightMargin: Theme.spaceMd
+                        anchors.verticalCenter: parent.verticalCenter
+                        text: model.title || ""
+                        color: tocRow.current ? Theme.gold : Theme.text
+                        font.pixelSize: Theme.fontSm
+                        font.bold: tocRow.current
+                        elide: Text.ElideRight
+                    }
+
+                    MouseArea {
+                        id: tocRowMa
+                        anchors.fill: parent
+                        hoverEnabled: true
+                        cursorShape: Qt.PointingHandCursor
+                        onClicked: page.jumpToChapter(model.para)
                     }
                 }
             }

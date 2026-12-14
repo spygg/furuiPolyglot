@@ -1325,7 +1325,13 @@ ApplicationWindow {
 
         readonly property bool opened: visible
         function open() { visible = true }
-        function close() { visible = false }
+        // 目录抽屉也开着时，返回键先关目录，再按一次才退出阅读页
+        function close() {
+            if (readerPage.tocOpen)
+                readerPage.tocOpen = false
+            else
+                visible = false
+        }
 
         MouseArea { anchors.fill: parent; onClicked: {} }
 
