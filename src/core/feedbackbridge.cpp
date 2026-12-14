@@ -244,7 +244,7 @@ void FeedbackBridge::sendAndroid(const QString &body, bool includeLog)
     }
 
     QJniEnvironment env;
-    const QJniObject jRecipient = QJniObject::fromString(QStringLiteral(kRecipient));
+    const QJniObject jRecipient = QJniObject::fromString(QString::fromUtf8(kRecipient));
     const QJniObject jSubject = QJniObject::fromString(subject());
     const QJniObject jBody = QJniObject::fromString(body);
 
